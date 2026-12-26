@@ -10,11 +10,11 @@ behavior_agreement_accepted_at may be NULL if the column was added after
 they signed up. Backfill it with their created_at timestamp so they are
 not incorrectly redirected back to the agreement step.
 """
-from typing import Union
+
 from alembic import op
 
 revision: str = "d4e5f6a7b8c9"
-down_revision: Union[str, None] = "c3d4e5f6a7b8"
+down_revision: str | None = "c3d4e5f6a7b8"
 branch_labels = None
 depends_on = None
 

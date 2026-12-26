@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { useRouter, useParams } from "next/navigation"
 import Link from "next/link"
+import Image from "next/image"
 import { AppShell } from "@/components/layout/AppShell"
 import { api } from "@/lib/api"
 import { cn } from "@/lib/utils"
@@ -71,7 +72,7 @@ export default function ConversationPage() {
   const [decryptedMedia, setDecryptedMedia] = useState<Record<string, string>>({}) // media_id -> objectURL
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
-  const reconnectTimer = useRef<ReturnType<typeof setTimeout>>()
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const reconnectAttempts = useRef(0)
   const maxReconnectAttempts = 10
   const sharedKeyRef = useRef<CryptoKey | null>(null)
@@ -86,12 +87,12 @@ export default function ConversationPage() {
   }, [messages])
 
   // WebSocket connection
-  const connectWs = useCallback(async () => {
+  const connectWs = useCallback(async function connect(signal: AbortSignal) {
     // Cancel any pending reconnect to prevent timer stacking
     clearTimeout(reconnectTimer.current)
 
     const token = await getToken()
-    if (!token || !matchId) return
+    if (signal.aborted || !token || !matchId) return
 
     // Close existing connection
     if (wsRef.current) {
@@ -168,6 +169,7 @@ export default function ConversationPage() {
     }
 
     ws.onclose = (event) => {
+      if (signal.aborted || wsRef.current !== ws) return
       setConnected(false)
       // Don't reconnect on intentional close (4001 = auth failure, 4003 = forbidden)
       if (event.code === 4001 || event.code === 4003) return
@@ -176,7 +178,7 @@ export default function ConversationPage() {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000)
         reconnectAttempts.current++
         reconnectTimer.current = setTimeout(() => {
-          connectWs()
+          void connect(signal)
         }, delay)
       }
     }
@@ -228,20 +230,35 @@ export default function ConversationPage() {
     loadConversation()
   }, [matchId, getToken, router])
 
-  // Revoke object URLs on unmount to prevent memory leak
+  // Keep object URL creation out of state updaters, which React may replay.
+  const mediaUrls = useRef<Map<string, string> | null>(null)
   useEffect(() => {
+    const urls = new Map<string, string>()
+    mediaUrls.current = urls
     return () => {
-      Object.values(decryptedMedia).forEach((url) => URL.revokeObjectURL(url))
+      mediaUrls.current = null
+      urls.forEach((url) => URL.revokeObjectURL(url))
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const displayMedia = useCallback((id: string, blob: Blob) => {
+    const urls = mediaUrls.current
+    if (!urls) return
+    const existing = urls.get(id)
+    if (existing) URL.revokeObjectURL(existing)
+    const url = URL.createObjectURL(blob)
+    urls.set(id, url)
+    setDecryptedMedia((prev) => ({ ...prev, [id]: url }))
   }, [])
 
   // Connect WebSocket after initial load
   useEffect(() => {
+    const controller = new AbortController()
     if (!loading && match) {
-      connectWs()
+      void connectWs(controller.signal)
     }
     return () => {
+      controller.abort()
       clearTimeout(reconnectTimer.current)
       wsRef.current?.close()
     }
@@ -299,7 +316,7 @@ export default function ConversationPage() {
 
       // Store decrypted version locally for immediate display
       const blob = new Blob([arrayBuffer], { type: file.type })
-      setDecryptedMedia((prev) => ({ ...prev, [result.media_id]: URL.createObjectURL(blob) }))
+      displayMedia(result.media_id, blob)
     } catch (error) {
       console.error("Failed to upload media:", error)
       alert("Failed to upload. Please try again.")
@@ -330,8 +347,7 @@ export default function ConversationPage() {
 
       const decrypted = await decryptMedia({ iv, data: base64Data }, sharedKeyRef.current)
       const blob = new Blob([decrypted], { type: fileType })
-      const url = URL.createObjectURL(blob)
-      setDecryptedMedia((prev) => ({ ...prev, [mediaId]: url }))
+      displayMedia(mediaId, blob)
     } catch (error) {
       console.error("Failed to decrypt media:", error)
       alert("Failed to decrypt media.")
@@ -362,7 +378,7 @@ export default function ConversationPage() {
           for (let i = 0; i < uint8.length; i++) binary += String.fromCharCode(uint8[i])
           const decrypted = await decryptMedia({ iv: mediaMeta.iv, data: btoa(binary) }, sharedKeyRef.current!)
           const blob = new Blob([decrypted], { type: mediaMeta.file_type })
-          setDecryptedMedia((prev) => ({ ...prev, [mediaMeta!.media_id]: URL.createObjectURL(blob) }))
+          displayMedia(mediaMeta.media_id, blob)
         } catch {
           // Skip individual failures — user can tap to retry
         }
@@ -550,10 +566,13 @@ export default function ConversationPage() {
                         <div className="space-y-2">
                           {decryptedMedia[media.media_id] ? (
                             media.file_type?.startsWith("image/") ? (
-                              <img
+                              <Image
+                                unoptimized
+                                width={384}
+                                height={256}
                                 src={decryptedMedia[media.media_id]}
                                 alt={media.file_name}
-                                className="max-w-full rounded-lg max-h-64 object-contain"
+                                className="h-auto w-auto max-w-full rounded-lg max-h-64 object-contain"
                               />
                             ) : (
                               <a
@@ -618,9 +637,9 @@ export default function ConversationPage() {
                 variant="ghost"
                 size="icon"
                 className="shrink-0"
-                disabled={uploading || !sharedKeyRef.current}
+                disabled={uploading || !encrypted}
                 onClick={() => fileInputRef.current?.click()}
-                title={sharedKeyRef.current ? "Send encrypted file" : "Waiting for encryption keys..."}
+                title={encrypted ? "Send encrypted file" : "Waiting for encryption keys..."}
               >
                 {uploading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

@@ -5,9 +5,11 @@ Uses PostHog for privacy-first analytics with PII protection.
 
 import logging
 import re
-from typing import Any, Dict, Optional
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
+
 import posthog
+
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -44,13 +46,13 @@ class AnalyticsManager:
                     "environment": settings.ENVIRONMENT,
                     "privacy_mode": True
                 })
-            except Exception as e:
-                logger.error(f"Failed to initialize analytics: {e}")
+            except Exception:
+                logger.exception("Failed to initialize analytics")
                 self.enabled = False
         else:
             logger.info("Analytics disabled - no API key configured")
 
-    def _sanitize_properties(self, properties: Dict[str, Any]) -> Dict[str, Any]:
+    def _sanitize_properties(self, properties: dict[str, Any]) -> dict[str, Any]:
         """
         Remove PII and sensitive data from analytics properties.
         """
@@ -88,13 +90,13 @@ class AnalyticsManager:
 
         return sanitized
 
-    def _get_user_properties(self, user_id: str, additional_props: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _get_user_properties(self, user_id: str, additional_props: dict[str, Any] | None = None) -> dict[str, Any]:
         """
         Get safe user properties for analytics (no PII).
         """
         properties = {
             'environment': settings.ENVIRONMENT,
-            'timestamp': datetime.now(timezone.utc).isoformat(),
+            'timestamp': datetime.now(UTC).isoformat(),
         }
 
         if additional_props:
@@ -105,9 +107,9 @@ class AnalyticsManager:
     def track_event(
         self,
         event_name: str,
-        user_id: Optional[str] = None,
-        properties: Optional[Dict[str, Any]] = None,
-        anonymous_id: Optional[str] = None
+        user_id: str | None = None,
+        properties: dict[str, Any] | None = None,
+        anonymous_id: str | None = None
     ):
         """
         Track an analytics event with privacy protection.
@@ -140,10 +142,10 @@ class AnalyticsManager:
                 "user_id": user_id[:8] + "..." if user_id else None,
                 "properties_count": len(event_properties)
             })
-        except Exception as e:
-            logger.error(f"Failed to track analytics event: {e}")
+        except Exception:
+            logger.exception("Failed to track analytics event")
 
-    def identify_user(self, user_id: str, properties: Dict[str, Any] = None):
+    def identify_user(self, user_id: str, properties: dict[str, Any] | None = None):
         """
         Identify a user with safe properties (no PII).
 
@@ -165,16 +167,16 @@ class AnalyticsManager:
             logger.debug("User identified in analytics", extra={
                 "user_id": user_id[:8] + "..." if user_id else None
             })
-        except Exception as e:
-            logger.error(f"Failed to identify user in analytics: {e}")
+        except Exception:
+            logger.exception("Failed to identify user in analytics")
 
     def flush(self):
         """Flush any pending analytics events."""
         if self.enabled and self.posthog_client:
             try:
                 self.posthog_client.flush()
-            except Exception as e:
-                logger.error(f"Failed to flush analytics: {e}")
+            except Exception:
+                logger.exception("Failed to flush analytics")
 
 
 # Global analytics manager instance
@@ -182,7 +184,7 @@ analytics = AnalyticsManager()
 
 
 # Convenience functions for common events
-def track_user_signup(user_id: str, signup_source: str = None, **kwargs):
+def track_user_signup(user_id: str, signup_source: str | None = None, **kwargs):
     """Track user signup event."""
     properties = {
         'signup_source': signup_source,
@@ -245,7 +247,7 @@ def track_message_sent(sender_id: str, recipient_id: str, **kwargs):
     analytics.track_event("message_sent", user_id=sender_id, properties=properties)
 
 
-def track_resource_view(user_id: str, resource_id: str, resource_category: str = None, **kwargs):
+def track_resource_view(user_id: str, resource_id: str, resource_category: str | None = None, **kwargs):
     """Track resource view."""
     properties = {
         'resource_id': resource_id,
@@ -274,7 +276,7 @@ def track_event_rsvp(user_id: str, event_id: str, rsvp_status: str, **kwargs):
     analytics.track_event("event_rsvp", user_id=user_id, properties=properties)
 
 
-def track_search_query(user_id: str, search_type: str, results_count: int = None, **kwargs):
+def track_search_query(user_id: str, search_type: str, results_count: int | None = None, **kwargs):
     """Track search query."""
     properties = {
         'search_type': search_type,
@@ -298,7 +300,7 @@ def track_session_start(user_id: str, **kwargs):
     analytics.track_event("session_started", user_id=user_id, properties=kwargs)
 
 
-def track_session_end(user_id: str, session_duration: int = None, **kwargs):
+def track_session_end(user_id: str, session_duration: int | None = None, **kwargs):
     """Track session end."""
     properties = {
         'session_duration_seconds': session_duration,
@@ -316,7 +318,7 @@ def track_page_view(user_id: str, page_name: str, **kwargs):
     analytics.track_event("page_viewed", user_id=user_id, properties=properties)
 
 
-def track_api_usage(endpoint: str, method: str, status_code: int, response_time_ms: float = None, user_id: str = None, **kwargs):
+def track_api_usage(endpoint: str, method: str, status_code: int, response_time_ms: float | None = None, user_id: str | None = None, **kwargs):
     """Track API endpoint usage."""
     properties = {
         'endpoint': endpoint,

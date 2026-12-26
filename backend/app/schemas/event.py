@@ -1,27 +1,27 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import Optional
 from datetime import datetime
 from uuid import UUID
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class EventCreate(BaseModel):
     title: str = Field(..., min_length=5, max_length=255)
     description: str = Field(..., min_length=20, max_length=5000)
-    event_type: Optional[str] = Field(None, description="workshop, networking, pitch, conference, webinar, other")
+    event_type: str | None = Field(None, description="workshop, networking, pitch, conference, webinar, other")
     start_datetime: datetime
-    end_datetime: Optional[datetime] = None
+    end_datetime: datetime | None = None
     timezone: str = Field("America/Chicago", max_length=50)
-    location_type: Optional[str] = Field(None, description="in_person, virtual, hybrid")
-    location_address: Optional[str] = Field(None, max_length=500)
-    location_url: Optional[str] = Field(None, max_length=500)
-    registration_url: Optional[str] = Field(None, max_length=500)
+    location_type: str | None = Field(None, description="in_person, virtual, hybrid")
+    location_address: str | None = Field(None, max_length=500)
+    location_url: str | None = Field(None, max_length=500)
+    registration_url: str | None = Field(None, max_length=500)
     registration_required: bool = False
-    max_attendees: Optional[int] = Field(default=None, ge=1, le=100000)
-    tags: Optional[list[str]] = Field(default=None, max_length=20)
+    max_attendees: int | None = Field(default=None, ge=1, le=100000)
+    tags: list[str] | None = Field(default=None, max_length=20)
 
     @field_validator("event_type")
     @classmethod
-    def validate_event_type(cls, v: Optional[str]) -> Optional[str]:
+    def validate_event_type(cls, v: str | None) -> str | None:
         if v is None:
             return v
         allowed = ["workshop", "networking", "pitch", "conference", "webinar", "other"]
@@ -31,7 +31,7 @@ class EventCreate(BaseModel):
 
     @field_validator("location_type")
     @classmethod
-    def validate_location_type(cls, v: Optional[str]) -> Optional[str]:
+    def validate_location_type(cls, v: str | None) -> str | None:
         if v is None:
             return v
         allowed = ["in_person", "virtual", "hybrid"]
@@ -41,21 +41,21 @@ class EventCreate(BaseModel):
 
 
 class EventUpdate(BaseModel):
-    title: Optional[str] = Field(None, min_length=5, max_length=255)
-    description: Optional[str] = Field(None, min_length=20, max_length=5000)
-    event_type: Optional[str] = None
-    start_datetime: Optional[datetime] = None
-    end_datetime: Optional[datetime] = None
-    timezone: Optional[str] = Field(None, max_length=50)
-    location_type: Optional[str] = None
-    location_address: Optional[str] = Field(None, max_length=500)
-    location_url: Optional[str] = Field(None, max_length=500)
-    registration_url: Optional[str] = Field(None, max_length=500)
-    registration_required: Optional[bool] = None
-    max_attendees: Optional[int] = Field(default=None, ge=1, le=100000)
-    tags: Optional[list[str]] = Field(default=None, max_length=20)
-    is_active: Optional[bool] = None
-    is_featured: Optional[bool] = None
+    title: str | None = Field(None, min_length=5, max_length=255)
+    description: str | None = Field(None, min_length=20, max_length=5000)
+    event_type: str | None = None
+    start_datetime: datetime | None = None
+    end_datetime: datetime | None = None
+    timezone: str | None = Field(None, max_length=50)
+    location_type: str | None = None
+    location_address: str | None = Field(None, max_length=500)
+    location_url: str | None = Field(None, max_length=500)
+    registration_url: str | None = Field(None, max_length=500)
+    registration_required: bool | None = None
+    max_attendees: int | None = Field(default=None, ge=1, le=100000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    is_active: bool | None = None
+    is_featured: bool | None = None
 
 
 class EventRSVP(BaseModel):
@@ -72,22 +72,22 @@ class EventRSVP(BaseModel):
 
 class EventResponse(BaseModel):
     id: UUID
-    organization_id: Optional[UUID] = None
-    created_by: Optional[UUID] = None
+    organization_id: UUID | None = None
+    created_by: UUID | None = None
     title: str
     description: str
-    event_type: Optional[str] = None
+    event_type: str | None = None
     start_datetime: datetime
-    end_datetime: Optional[datetime] = None
+    end_datetime: datetime | None = None
     timezone: str
-    location_type: Optional[str] = None
-    location_address: Optional[str] = None
-    location_url: Optional[str] = None
-    registration_url: Optional[str] = None
+    location_type: str | None = None
+    location_address: str | None = None
+    location_url: str | None = None
+    registration_url: str | None = None
     registration_required: bool
-    max_attendees: Optional[int] = None
+    max_attendees: int | None = None
     current_attendees: int
-    tags: Optional[list] = None
+    tags: list | None = None
     is_featured: bool
     is_active: bool
     created_at: datetime

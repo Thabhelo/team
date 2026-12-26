@@ -1,8 +1,11 @@
-import pytest
 from decimal import Decimal
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+
+from app.models.organization import Organization, OrganizationMember
 from app.models.resource import Resource, UserSavedResource
 from app.models.user import User
-from app.models.organization import Organization, OrganizationMember
 
 
 @pytest.mark.api
@@ -201,8 +204,8 @@ class TestResourceConstraints:
             title="Invalid Amount Resource",
             description="Resource with invalid amount range for testing",
             category="funding",
-            amount_min=Decimal("100000"),
-            amount_max=Decimal("50000")  # Less than min!
+            amount_min=Decimal(100000),
+            amount_max=Decimal(50000)  # Less than min!
         )
         db.add(resource)
         # Note: This validation should happen in Pydantic schema, not database
@@ -226,5 +229,5 @@ class TestResourceConstraints:
         saved2 = UserSavedResource(user_id=user.id, resource_id=resource.id)
         db.add(saved2)
         
-        with pytest.raises(Exception):  # Should raise IntegrityError
+        with pytest.raises(IntegrityError):
             db.commit()

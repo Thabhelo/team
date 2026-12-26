@@ -1,26 +1,30 @@
-from datetime import datetime, timezone
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
-from typing import List, Any
+from datetime import UTC, datetime
+from typing import Any
 
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.analytics import track_profile_completion, track_user_signup
+from app.api.deps import (
+    get_clerk_user_info_from_token,
+    get_current_user,
+    verify_clerk_token,
+)
 from app.database import get_db
 from app.models.user import User
-from app.analytics import track_user_signup, track_profile_completion
 from app.schemas.user import (
     UserOnboarding,
-    UserUpdate,
-    UserResponse,
     UserPublicResponse,
+    UserResponse,
     UserSettings,
-    UserSettingsUpdate,
     UserSettingsResponse,
+    UserSettingsUpdate,
+    UserUpdate,
 )
-from app.api.deps import get_current_user, get_clerk_user_info_from_token
-from app.api.deps import verify_clerk_token
 from app.services.email import send_welcome_email
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter()
 security = HTTPBearer()
@@ -34,7 +38,7 @@ async def accept_behavior_agreement(
     """Record that the user accepted the behavior agreement (required before onboarding steps)."""
     if current_user.behavior_agreement_accepted_at:
         return current_user
-    current_user.behavior_agreement_accepted_at = datetime.now(timezone.utc)
+    current_user.behavior_agreement_accepted_at = datetime.now(UTC)
     db.commit()
     db.refresh(current_user)
     return current_user
@@ -107,10 +111,10 @@ async def onboarding_user(
                     completion_percentage=100,
                     signup_source="onboarding_update"
                 )
-            except Exception as e:
+            except Exception:
                 # Don't fail the request if analytics fails
                 logger = logging.getLogger(__name__)
-                logger.error(f"Analytics tracking failed for profile completion: {e}")
+                logger.exception("Analytics tracking failed for profile completion")
 
             await send_welcome_email(existing_user)
             return existing_user
@@ -133,10 +137,10 @@ async def onboarding_user(
                 completion_percentage=100,
                 signup_source="onboarding"
             )
-        except Exception as e:
+        except Exception:
             # Don't fail the request if analytics fails
             logger = logging.getLogger(__name__)
-            logger.error(f"Analytics tracking failed for new user signup: {e}")
+            logger.exception("Analytics tracking failed for new user signup")
 
         await send_welcome_email(user)
         return user
@@ -158,10 +162,10 @@ async def onboarding_user(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create user profile. Please try again or contact support.",
         )
-    except Exception as e:
+    except Exception:
         db.rollback()
         logger = logging.getLogger(__name__)
-        logger.error(f"Error saving user: {str(e)}", exc_info=True)
+        logger.exception("Error saving user")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create user profile. Please try again or contact support.",
@@ -214,10 +218,10 @@ async def debug_token(
         }
     except Exception as e:
         logger = logging.getLogger(__name__)
-        logger.error(f"Debug token error: {str(e)}", exc_info=True)
+        logger.exception("Debug token error")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Error parsing token: {str(e)}"
+            detail=f"Error parsing token: {e!s}"
         )
 
 
@@ -317,7 +321,7 @@ async def export_user_data(
     ).all()
 
     return {
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(UTC).isoformat(),
         "profile": {
             "id": str(current_user.id),
             "email": current_user.email,
@@ -440,8 +444,8 @@ def _apply_privacy(user: User) -> User:
     The user object is first detached from the SQLAlchemy session so that
     setting attributes to None is never accidentally flushed to the database.
     """
-    from sqlalchemy.orm import make_transient
     from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy.orm import make_transient
 
     # Detach from session to prevent accidental persistence of nulled fields
     insp = sa_inspect(user)
@@ -462,7 +466,7 @@ def _apply_privacy(user: User) -> User:
     return user
 
 
-@router.get("", response_model=List[UserPublicResponse])
+@router.get("", response_model=list[UserPublicResponse])
 async def search_users(
     q: str = Query(None, description="Search query for name or introduction"),
     idea_status: str = Query(None, description="Filter by idea status"),

@@ -5,13 +5,14 @@ When a user is deleted in Clerk, we remove or deactivate the corresponding user
 in our database so that re-signing up with the same email does not hit a duplicate key.
 """
 import logging
-from fastapi import APIRouter, Request, HTTPException, status
+
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models.user import User
 from app.models.report import Report
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +47,8 @@ async def clerk_webhook(request: Request):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid webhook signature",
         )
-    except Exception as e:
-        logger.exception(f"Clerk webhook verification error: {e}")
+    except Exception:
+        logger.exception("Clerk webhook verification error")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Webhook verification failed",
@@ -79,9 +80,9 @@ async def clerk_webhook(request: Request):
             db.delete(user)
             db.commit()
             logger.info(f"user.deleted: removed user id={user_id} clerk_id={clerk_id_log}")
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.exception(f"user.deleted: failed to delete user clerk_id={clerk_id}: {e}")
+            logger.exception(f"user.deleted: failed to delete user clerk_id={clerk_id}")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to delete user",

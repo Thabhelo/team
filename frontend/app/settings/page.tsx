@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useAuth, useUser, useClerk } from "@clerk/nextjs"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AppShell } from "@/components/layout/AppShell"
 import { api } from "@/lib/api"
@@ -131,18 +132,19 @@ export default function SettingsPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   // Display preference: dark mode stored in localStorage only
-  const [darkMode, setDarkMode] = useState(false)
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem("theme") === "dark"
+    } catch {
+      return false
+    }
+  })
 
   // Confirm dialogs
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deletePhrase, setDeletePhrase] = useState("")
   const [deleting, setDeleting] = useState(false)
   const [exporting, setExporting] = useState(false)
-
-  useEffect(() => {
-    const stored = localStorage.getItem("theme")
-    setDarkMode(stored === "dark")
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -208,7 +210,11 @@ export default function SettingsPage() {
 
   const handleToggleDarkMode = (v: boolean) => {
     setDarkMode(v)
-    localStorage.setItem("theme", v ? "dark" : "light")
+    try {
+      localStorage.setItem("theme", v ? "dark" : "light")
+    } catch {
+      // Keep the current session usable when browser storage is blocked.
+    }
   }
 
   const handleExport = async () => {
@@ -473,9 +479,9 @@ export default function SettingsPage() {
             <p className="text-sm font-medium text-zinc-900">Edit profile</p>
             <p className="text-xs text-zinc-500 mt-0.5">Update your co-founder profile information</p>
           </div>
-          <a href="/profile" className="text-sm text-zinc-700 underline hover:text-zinc-900">
+          <Link href="/profile" className="text-sm text-zinc-700 underline hover:text-zinc-900">
             Go to profile
-          </a>
+          </Link>
         </div>
       </Section>
 

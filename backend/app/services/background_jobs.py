@@ -6,18 +6,21 @@ and verification expiry cleanup.
 """
 
 import asyncio
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import Enum
 
-from sqlalchemy import select, and_, or_
+from sqlalchemy import and_, or_, select
 
 from app.database import SessionLocal
 from app.models import User, UserTrustScore, UserVerification
-from app.services.trust_score import recalculate_all_trust_scores, recalculate_user_trust_score
 from app.services.quality_metrics import update_all_quality_metrics
+from app.services.trust_score import (
+    recalculate_all_trust_scores,
+    recalculate_user_trust_score,
+)
 from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -37,13 +40,13 @@ class JobResult:
     job_name: str
     status: JobStatus
     start_time: datetime
-    end_time: Optional[datetime] = None
+    end_time: datetime | None = None
     processed_count: int = 0
     error_count: int = 0
-    error_message: Optional[str] = None
+    error_message: str | None = None
 
     @property
-    def duration(self) -> Optional[timedelta]:
+    def duration(self) -> timedelta | None:
         if self.end_time and self.start_time:
             return self.end_time - self.start_time
         return None
@@ -53,8 +56,8 @@ class BackgroundJobManager:
     """Manages and schedules background jobs for the vetting system."""
 
     def __init__(self):
-        self.running_jobs: Dict[str, asyncio.Task] = {}
-        self.job_history: List[JobResult] = []
+        self.running_jobs: dict[str, asyncio.Task] = {}
+        self.job_history: list[JobResult] = []
         self.max_history = 100  # Keep last 100 job results
 
     async def start_periodic_jobs(self):
@@ -115,8 +118,8 @@ class BackgroundJobManager:
             except asyncio.CancelledError:
                 logger.info(f"Daily job {job_name} cancelled")
                 break
-            except Exception as e:
-                logger.error(f"Error in daily job scheduler for {job_name}: {str(e)}")
+            except Exception:
+                logger.exception(f"Error in daily job scheduler for {job_name}")
                 # Wait an hour before retrying
                 await asyncio.sleep(3600)
 
@@ -129,8 +132,8 @@ class BackgroundJobManager:
             except asyncio.CancelledError:
                 logger.info(f"Periodic job {job_name} cancelled")
                 break
-            except Exception as e:
-                logger.error(f"Error in periodic job scheduler for {job_name}: {str(e)}")
+            except Exception:
+                logger.exception(f"Error in periodic job scheduler for {job_name}")
                 # Wait before retrying (but not the full interval)
                 await asyncio.sleep(1800)  # 30 minutes
 
@@ -175,7 +178,7 @@ class BackgroundJobManager:
             job_result.status = JobStatus.FAILED
             job_result.end_time = datetime.now()
             job_result.error_message = str(e)
-            logger.error(f"Job {job_name} failed: {str(e)}")
+            logger.exception(f"Job {job_name} failed")
 
         finally:
             # Clean up
@@ -195,7 +198,7 @@ class BackgroundJobManager:
         if len(self.job_history) > self.max_history:
             self.job_history = self.job_history[-self.max_history:]
 
-    async def recalculate_all_trust_scores(self) -> Dict:
+    async def recalculate_all_trust_scores(self) -> dict:
         """Background job to recalculate all trust scores."""
         processed_count = 0
         error_count = 0
@@ -211,9 +214,9 @@ class BackgroundJobManager:
             finally:
                 session.close()
 
-        except Exception as e:
+        except Exception:
             error_count = 1
-            logger.error(f"Error in trust score recalculation job: {str(e)}")
+            logger.exception("Error in trust score recalculation job")
             raise
 
         return {
@@ -221,7 +224,7 @@ class BackgroundJobManager:
             'error_count': error_count
         }
 
-    async def update_all_quality_metrics(self) -> Dict:
+    async def update_all_quality_metrics(self) -> dict:
         """Background job to update all user quality metrics."""
         processed_count = 0
         error_count = 0
@@ -237,9 +240,9 @@ class BackgroundJobManager:
             finally:
                 session.close()
 
-        except Exception as e:
+        except Exception:
             error_count = 1
-            logger.error(f"Error in quality metrics update job: {str(e)}")
+            logger.exception("Error in quality metrics update job")
             raise
 
         return {
@@ -247,7 +250,7 @@ class BackgroundJobManager:
             'error_count': error_count
         }
 
-    async def cleanup_expired_verifications(self) -> Dict:
+    async def cleanup_expired_verifications(self) -> dict:
         """Background job to clean up expired verifications."""
         processed_count = 0
         error_count = 0
@@ -256,7 +259,7 @@ class BackgroundJobManager:
         try:
             verifications = session.query(UserVerification).filter(
                 and_(
-                    UserVerification.expires_at < datetime.utcnow(),
+                    UserVerification.expires_at < utc_now_naive(),
                     UserVerification.status == "verified"
                 )
             ).all()
@@ -265,16 +268,16 @@ class BackgroundJobManager:
 
             for verification in verifications:
                 verification.status = "expired"
-                verification.updated_at = datetime.utcnow()
+                verification.updated_at = utc_now_naive()
 
             session.commit()
 
             logger.info(f"Marked {processed_count} verifications as expired")
 
-        except Exception as e:
+        except Exception:
             error_count += 1
             session.rollback()
-            logger.error(f"Error cleaning up expired verifications: {str(e)}")
+            logger.exception("Error cleaning up expired verifications")
             raise
         finally:
             session.close()
@@ -284,14 +287,14 @@ class BackgroundJobManager:
             'error_count': error_count
         }
 
-    async def update_active_user_scores(self) -> Dict:
+    async def update_active_user_scores(self) -> dict:
         """Update trust scores for recently active users."""
         processed_count = 0
         error_count = 0
         session = SessionLocal()
 
         try:
-            cutoff_time = datetime.utcnow() - timedelta(hours=24)
+            cutoff_time = utc_now_naive() - timedelta(hours=24)
 
             users = session.query(User).filter(
                 and_(
@@ -312,10 +315,10 @@ class BackgroundJobManager:
                 try:
                     recalculate_user_trust_score(str(user.id))
                     processed_count += 1
-                except Exception as e:
+                except Exception:
                     error_count += 1
-                    logger.error(
-                        f"Error updating trust score for user {user.id}: {str(e)}"
+                    logger.exception(
+                        f"Error updating trust score for user {user.id}"
                     )
 
             logger.info(
@@ -323,8 +326,8 @@ class BackgroundJobManager:
                 f"{error_count} errors"
             )
 
-        except Exception as e:
-            logger.error(f"Error in active user score update job: {str(e)}")
+        except Exception:
+            logger.exception("Error in active user score update job")
             raise
         finally:
             session.close()
@@ -343,7 +346,7 @@ class BackgroundJobManager:
             return True
         return False
 
-    def get_job_status(self, job_name: str) -> Optional[JobStatus]:
+    def get_job_status(self, job_name: str) -> JobStatus | None:
         """Get the current status of a job."""
         if job_name in self.running_jobs:
             return JobStatus.RUNNING
@@ -355,7 +358,7 @@ class BackgroundJobManager:
 
         return None
 
-    def get_job_history(self, limit: int = 20) -> List[JobResult]:
+    def get_job_history(self, limit: int = 20) -> list[JobResult]:
         """Get recent job execution history."""
         return self.job_history[-limit:]
 

@@ -4,15 +4,15 @@ Test script for Sentry integration.
 Run this to verify Sentry is capturing errors correctly.
 """
 
-import sys
 import asyncio
+import sys
 from pathlib import Path
 
 # Add the app directory to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from app.sentry_config import setup_sentry, capture_custom_error, capture_message
 from app.config import settings
+from app.sentry_config import capture_custom_error, capture_message, setup_sentry
 
 
 def test_basic_error_capture():
@@ -21,7 +21,7 @@ def test_basic_error_capture():
 
     try:
         # This will raise an error
-        1 / 0
+        raise ZeroDivisionError("Sentry integration test")
     except ZeroDivisionError as e:
         capture_custom_error(
             error=e,
@@ -95,9 +95,10 @@ def test_performance_transaction():
     """Test performance monitoring."""
     print("Testing performance monitoring...")
 
-    import sentry_sdk
-    import time
     import random
+    import time
+
+    import sentry_sdk
 
     with sentry_sdk.start_transaction(op="test", name="performance_test"):
         # Simulate some work

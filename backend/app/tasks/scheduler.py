@@ -1,9 +1,11 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
+
 from app.database import SessionLocal
-from app.models.user import User
 from app.models.event import Event, UserEventRSVP
-from app.services.email import send_profile_incomplete_reminder, send_event_reminder
+from app.models.user import User
+from app.services.email import send_event_reminder, send_profile_incomplete_reminder
+from app.utils.time import utc_now_naive
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +14,7 @@ async def run_incomplete_profile_reminders() -> int:
     """Send reminders to users with incomplete profiles older than 7 days. Returns count sent."""
     db = SessionLocal()
     try:
-        cutoff = datetime.utcnow() - timedelta(days=7)
+        cutoff = utc_now_naive() - timedelta(days=7)
         users = db.query(User).filter(
             User.profile_status == "incomplete",
             User.is_active,
@@ -34,7 +36,7 @@ async def run_event_reminders() -> int:
     """Send reminders for events starting in the next 20-28 hours. Returns count sent."""
     db = SessionLocal()
     try:
-        now = datetime.utcnow()
+        now = utc_now_naive()
         window_start = now + timedelta(hours=20)
         window_end = now + timedelta(hours=28)
         rsvps = (

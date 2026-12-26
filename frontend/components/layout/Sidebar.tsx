@@ -86,7 +86,9 @@ export function Sidebar() {
   const { getToken } = useAuth()
   const [isAdmin, setIsAdmin] = useState(false)
   const [pendingReview, setPendingReview] = useState(0)
-  const [mobileOpen, setMobileOpen] = useState(false)
+  const [drawerPath, setDrawerPath] = useState<string | null>(null)
+  const mobileOpen = drawerPath !== null && drawerPath === pathname
+  if (drawerPath !== null && drawerPath !== pathname) setDrawerPath(null)
 
   useEffect(() => {
     let cancelled = false
@@ -110,11 +112,6 @@ export function Sidebar() {
       cancelled = true
     }
   }, [getToken])
-
-  // Close drawer on route change
-  useEffect(() => {
-    setMobileOpen(false)
-  }, [pathname])
 
   const items = navItems.filter((item) => !item.adminOnly || isAdmin)
   const bottomNavItems = navItems.filter((item) => BOTTOM_NAV_HREFS.includes(item.href))
@@ -195,7 +192,7 @@ export function Sidebar() {
       {/* Mobile top header bar */}
       <header className="md:hidden fixed top-0 left-0 right-0 z-30 h-14 bg-white/95 backdrop-blur-sm border-b border-border flex items-center px-4 gap-3">
         <button
-          onClick={() => setMobileOpen(true)}
+          onClick={() => setDrawerPath(pathname)}
           className={cn(
             buttonVariants({ variant: "ghost", size: "icon" }),
             "-ml-1 text-muted-foreground"
@@ -228,7 +225,7 @@ export function Sidebar() {
             "absolute inset-0 bg-black/40 transition-opacity duration-300",
             mobileOpen ? "opacity-100" : "opacity-0"
           )}
-          onClick={() => setMobileOpen(false)}
+          onClick={() => setDrawerPath(null)}
           aria-hidden="true"
         />
         {/* Drawer panel */}
@@ -247,7 +244,7 @@ export function Sidebar() {
               CoFounder Match
             </Link>
             <button
-              onClick={() => setMobileOpen(false)}
+              onClick={() => setDrawerPath(null)}
               className={cn(
                 buttonVariants({ variant: "ghost", size: "icon-sm" }),
                 "text-muted-foreground"

@@ -11,7 +11,7 @@ permissions:
 
 env:
   PYTHON_VERSION: '3.11'
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
 
 jobs:
   backend-lint-and-test:
@@ -29,7 +29,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U test_user -d test_db"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -53,7 +53,7 @@ jobs:
 
       - name: Wait for PostgreSQL to be ready
         run: |
-          until pg_isready -h localhost -p 5432 -U test_user; do
+          until pg_isready -h localhost -p 5432 -U test_user -d test_db; do
             echo "Waiting for PostgreSQL..."
             sleep 2
           done
@@ -90,15 +90,15 @@ jobs:
           pytest --cov=app --cov-report=xml --cov-report=term -v
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v6
         with:
-          file: ./backend/coverage.xml
+          files: ./backend/coverage.xml
           flags: backend
           name: backend-coverage
 
   frontend-lint-and-test:
     name: Frontend Lint & Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # This Playwright version lacks Chromium for Ubuntu 26.04.
 
     steps:
       - name: Checkout code
@@ -132,9 +132,9 @@ jobs:
         run: npm run test:coverage
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v6
         with:
-          file: ./frontend/coverage/coverage-final.json
+          files: ./frontend/coverage/coverage-final.json
           flags: frontend
           name: frontend-coverage
 
@@ -147,21 +147,20 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
 
       - name: Run Trivy vulnerability scanner
         id: trivy-scan
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0 - safe commit SHA after supply chain attack
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0 - safe commit SHA after supply chain attack
         continue-on-error: true
         with:
           scan-type: fs
           scan-ref: .
           format: sarif
           output: trivy-results.sarif
-          trivyignores: ./.trivyignore
-          exit-code: '0'  # Don't fail job on vulnerabilities until pygments patch available
+          exit-code: '0'
 
       - name: Check if SARIF file exists
         id: check-sarif
@@ -175,7 +174,7 @@ jobs:
 
       - name: Upload Trivy scan results to GitHub Security tab
         if: always() && steps.check-sarif.outputs.exists == 'true'
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
 
@@ -188,19 +187,13 @@ jobs:
         working-directory: ./backend
         run: |
           pip install pip-audit
-          # Temporary: pip-audit fails on pygments 2.19.2 (CVE-2026-4539) which is pulled
-          # transitively by tooling deps and does not yet have an available fixed release on PyPI.
-          pip-audit -r requirements.txt --ignore-vuln CVE-2026-4539
+          pip-audit -r requirements.txt
 
       - name: Set up Node.js for npm audit
         uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Run npm audit (JS dependency scan)
         working-directory: ./frontend
-        # HIGH vulns in next@14.x (GHSA-9g9p-9gw9-jx7f, GHSA-h25m-26qc-wcjf) require
-        # next@15.6+ which is not yet stable (only canary); tracked for separate upgrade PR.
-        # HIGH vulns in eslint-config-next and jest-environment-jsdom are dev/build tooling
-        # only and are not present in the production runtime.
         run: npm audit --audit-level=critical

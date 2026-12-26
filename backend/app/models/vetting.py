@@ -6,9 +6,18 @@ and admin review queue functionality.
 
 import uuid
 from enum import Enum
+
 from sqlalchemy import (
-    Column, String, Integer, Boolean, Text, TIMESTAMP, Float,
-    ForeignKey, Index, CheckConstraint
+    TIMESTAMP,
+    Boolean,
+    CheckConstraint,
+    Column,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship

@@ -80,6 +80,8 @@ export function TagInput({
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
 
+  const showOptions = open && (filtered.length > 0 || query.trim().length > 0)
+
   return (
     <div className={className} ref={containerRef}>
       {label && (
@@ -121,13 +123,15 @@ export function TagInput({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          aria-expanded={open}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showOptions}
           aria-haspopup="listbox"
-          aria-controls={listboxId}
+          aria-controls={showOptions ? listboxId : undefined}
           autoComplete="off"
           className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-zinc-900 focus:border-zinc-900"
         />
-        {open && (filtered.length > 0 || query.trim()) && (
+        {showOptions && (
           <ul
             id={listboxId}
             role="listbox"

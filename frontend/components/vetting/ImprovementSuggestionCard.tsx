@@ -7,7 +7,7 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Card,
@@ -61,6 +61,11 @@ interface ImprovementSuggestionCardProps {
   showProgress?: boolean;
   compact?: boolean;
   className?: string;
+}
+
+function subscribeToClock(update: () => void) {
+  const interval = window.setInterval(update, 60_000);
+  return () => window.clearInterval(interval);
 }
 
 const ImprovementSuggestionCard: React.FC<ImprovementSuggestionCardProps> = ({
@@ -120,9 +125,12 @@ const ImprovementSuggestionCard: React.FC<ImprovementSuggestionCardProps> = ({
     }
   };
 
-  const timeUntilDeadline = suggestion.deadline
-    ? Math.ceil((suggestion.deadline.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-    : null;
+  const deadline = suggestion.deadline?.getTime();
+  const timeUntilDeadline = useSyncExternalStore(
+    deadline === undefined ? () => () => {} : subscribeToClock,
+    () => deadline === undefined ? null : Math.ceil((deadline - Date.now()) / 86_400_000),
+    () => null,
+  );
 
   const isUrgent = timeUntilDeadline !== null && timeUntilDeadline <= 3;
   const isOverdue = timeUntilDeadline !== null && timeUntilDeadline < 0;

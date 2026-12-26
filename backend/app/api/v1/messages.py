@@ -1,28 +1,29 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_, func
-from typing import List, Optional, cast
-from datetime import datetime, timedelta, timezone
-from uuid import UUID
 import uuid
+from datetime import UTC, datetime, timedelta
+from typing import cast
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.user import User
 from app.models.match import Match
 from app.models.message import Message
+from app.models.user import User
 from app.schemas.message import (
+    ConversationResponse,
     MessageCreate,
     MessageResponse,
-    ConversationResponse,
-    UnreadCountResponse
+    UnreadCountResponse,
 )
 from app.schemas.user import UserPublicResponse
-from app.api.deps import get_current_user
 
 router = APIRouter()
 
 
-@router.get("", response_model=List[ConversationResponse])
+@router.get("", response_model=list[ConversationResponse])
 async def get_conversations(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -123,7 +124,7 @@ async def get_conversations(
                     content=cast(str, last_message.content),
                     message_type=cast(str, last_message.message_type),
                     is_read=cast(bool, last_message.is_read),
-                    read_at=cast(Optional[datetime], last_message.read_at),
+                    read_at=cast(datetime | None, last_message.read_at),
                     created_at=cast(datetime, last_message.created_at),
                     sender=UserPublicResponse.model_validate(sender),
                 )
@@ -185,7 +186,7 @@ async def get_unread_count(
     )
 
 
-@router.get("/{match_id}", response_model=List[MessageResponse])
+@router.get("/{match_id}", response_model=list[MessageResponse])
 async def get_messages(
     match_id: str,
     skip: int = Query(0, ge=0),
@@ -244,7 +245,7 @@ async def get_messages(
                 content=cast(str, message.content),
                 message_type=cast(str, message.message_type),
                 is_read=cast(bool, message.is_read),
-                read_at=cast(Optional[datetime], message.read_at),
+                read_at=cast(datetime | None, message.read_at),
                 created_at=cast(datetime, message.created_at),
                 sender=UserPublicResponse.model_validate(sender),
             ))
@@ -288,7 +289,7 @@ async def send_message(
         recipient_id = match.user_id
 
     # Rate limiting - max 50 messages per day
-    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    yesterday = datetime.now(UTC) - timedelta(days=1)
     recent_messages = db.query(Message).filter(
         Message.sender_id == current_user.id,
         Message.message_type == "message",  # Only count regular messages, not intro requests
@@ -312,7 +313,7 @@ async def send_message(
     db.add(message)
 
     # Update match updated_at
-    match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+    match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
     db.commit()
     db.refresh(message)
 
@@ -326,7 +327,7 @@ async def send_message(
         content=cast(str, message.content),
         message_type=cast(str, message.message_type),
         is_read=cast(bool, message.is_read),
-        read_at=cast(Optional[datetime], message.read_at),
+        read_at=cast(datetime | None, message.read_at),
         created_at=cast(datetime, message.created_at),
         sender=UserPublicResponse.model_validate(sender) if sender else None,
     )
@@ -365,7 +366,7 @@ async def mark_message_read(
     # Mark as read
     if not message.is_read:
         message.is_read = True  # type: ignore[assignment]
-        message.read_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+        message.read_at = datetime.now(UTC)  # type: ignore[assignment]
         db.commit()
         db.refresh(message)
 
@@ -412,7 +413,7 @@ async def mark_all_messages_read(
         ~Message.is_read
     ).all()
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for msg in unread_messages:
         msg.is_read = True  # type: ignore[assignment]
         msg.read_at = now  # type: ignore[assignment]

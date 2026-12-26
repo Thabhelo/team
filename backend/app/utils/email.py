@@ -6,11 +6,10 @@ notifications, and admin communications.
 """
 
 import asyncio
-from typing import Dict, List, Optional
 from dataclasses import dataclass
 
-from app.utils.logging import get_logger
 from app.config import settings
+from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -20,8 +19,8 @@ class EmailContent:
     """Email content structure."""
     subject: str
     html_body: str
-    text_body: Optional[str] = None
-    attachments: Optional[List[Dict]] = None
+    text_body: str | None = None
+    attachments: list[dict] | None = None
 
 
 class EmailService:
@@ -36,8 +35,8 @@ class EmailService:
         to_email: str,
         subject: str,
         html_body: str,
-        text_body: Optional[str] = None,
-        attachments: Optional[List[Dict]] = None
+        text_body: str | None = None,
+        attachments: list[dict] | None = None
     ) -> bool:
         """
         Send an email. In production, this would integrate with SendGrid, SES, etc.
@@ -67,8 +66,8 @@ class EmailService:
             await asyncio.sleep(0.1)
             return True
 
-        except Exception as e:
-            logger.error(f"Failed to send email to {to_email}: {str(e)}")
+        except Exception:
+            logger.exception(f"Failed to send email to {to_email}")
             return False
 
     def _html_to_text(self, html_body: str) -> str:
@@ -241,7 +240,7 @@ class EmailService:
         user_email: str,
         user_name: str,
         action: str,
-        admin_message: str = None
+        admin_message: str | None = None
     ) -> bool:
         """Send notification to user about admin action taken on their account."""
         action_titles = {
@@ -328,7 +327,7 @@ async def send_admin_action_notification(
     user_email: str,
     user_name: str,
     action: str,
-    admin_message: str = None
+    admin_message: str | None = None
 ) -> bool:
     """Send admin action notification email."""
     return await email_service.send_admin_action_notification(

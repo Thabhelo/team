@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -119,18 +119,13 @@ function getFieldPage(fieldName: string): { page: string; path: string } {
 export default function PreviewPage() {
   const { getToken } = useAuth()
   const router = useRouter()
-  const [draft, setDraft] = useState<Record<string, unknown>>({})
+  const [draft] = useState(getDraft)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
   const [validationErrors, setValidationErrors] = useState<Array<{field: string, message: string, page: string, path: string}>>([])
   const [errors, setErrors] = useState<ValidationErrors>({})
 
   // No longer using the validation hook
-
-  useEffect(() => {
-    const draftData = getDraft()
-    setDraft(draftData)
-  }, [])
 
   const handleSubmit = async () => {
     setError("")

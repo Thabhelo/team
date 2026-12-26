@@ -3,10 +3,11 @@ Analytics models for tracking platform metrics and user behavior.
 Stores aggregated, non-PII data for admin dashboards.
 """
 
-from sqlalchemy import Column, String, Integer, Float, DateTime, Date, Index
-from sqlalchemy.dialects.postgresql import UUID, JSONB
-from sqlalchemy.sql import func
 import uuid
+
+from sqlalchemy import Column, Date, DateTime, Float, Index, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.sql import func
 
 from app.database import Base
 

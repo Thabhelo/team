@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { FormField, FormInput, FormTextarea, FormSelect } from "@/components/forms/FormField"
@@ -24,32 +24,13 @@ export default function YouPage() {
   const router = useRouter()
   const [errors, setErrors] = useState<ValidationErrors>({})
 
-  const [form, setForm] = useState({
-    idea_status: "not_set_on_idea",
-    is_technical: true,
-    ready_to_start: "now",
-    commitment: "full_time",
-    work_location_preference: "",
-    startup_name: "",
-    startup_description: "",
-    startup_progress: "",
-    startup_funding: "",
-    areas_of_ownership: [] as string[],
-    topics_of_interest: [] as string[],
-    domain_expertise: [] as string[],
-    equity_expectation: "",
-    life_story: "",
-    hobbies: "",
-  })
-
-  useEffect(() => {
-    const draft = getDraft() as Record<string, unknown>
-    setForm((prev) => ({
-      ...prev,
-      idea_status: (draft.idea_status as string) ?? prev.idea_status,
-      is_technical: (draft.is_technical as boolean) ?? prev.is_technical,
-      ready_to_start: (draft.ready_to_start as string) ?? prev.ready_to_start,
-      commitment: (draft.commitment as string) ?? prev.commitment,
+  const [form, setForm] = useState(() => {
+    const draft = getDraft()
+    return {
+      idea_status: (draft.idea_status as string) ?? "not_set_on_idea",
+      is_technical: (draft.is_technical as boolean) ?? true,
+      ready_to_start: (draft.ready_to_start as string) ?? "now",
+      commitment: (draft.commitment as string) ?? "full_time",
       work_location_preference: (draft.work_location_preference as string) ?? "",
       startup_name: (draft.startup_name as string) ?? "",
       startup_description: (draft.startup_description as string) ?? "",
@@ -61,8 +42,8 @@ export default function YouPage() {
       equity_expectation: (draft.equity_expectation as string) ?? "",
       life_story: (draft.life_story as string) ?? "",
       hobbies: (draft.hobbies as string) ?? "",
-    }))
-  }, [])
+    }
+  })
 
   const update = (key: string, value: unknown) => {
     setForm((prev) => ({ ...prev, [key]: value }))

@@ -3,15 +3,17 @@ Sentry error tracking and performance monitoring configuration.
 Includes PII scrubbing and environment-specific settings.
 """
 
-import sentry_sdk
 import logging
 import re
-from typing import Any, Dict, Optional
+from typing import Any, ClassVar
+
+import sentry_sdk
 from sentry_sdk.integrations.fastapi import FastApiIntegration
-from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from sentry_sdk.integrations.httpx import HttpxIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
+from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
+
 from app.config import settings
 
 
@@ -30,7 +32,7 @@ class SentryPIIFilter:
     API_KEY_PATTERN = re.compile(r'\b[A-Za-z0-9_-]{32,}\b')
 
     # Sensitive field names
-    SENSITIVE_FIELDS = {
+    SENSITIVE_FIELDS: ClassVar[set[str]] = {
         'password', 'passwd', 'secret', 'token', 'key', 'authorization',
         'email', 'phone', 'ssn', 'social_security_number', 'credit_card',
         'card_number', 'cvv', 'cvc', 'pin', 'birth_date', 'dob', 'api_key',
@@ -47,7 +49,7 @@ class SentryPIIFilter:
             (self.API_KEY_PATTERN, '[API_KEY_REDACTED]'),
         ]
 
-    def __call__(self, event: Dict[str, Any], hint: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def __call__(self, event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
         """
         Process Sentry event to remove PII.
 
@@ -96,11 +98,10 @@ class SentryPIIFilter:
 
             return event
 
-        except Exception as e:
-            # If PII scrubbing fails, log the error but return the original event
-            # Better to have some PII than no error tracking at all
-            logging.getLogger(__name__).error(f"Error in Sentry PII filter: {e}")
-            return event
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            # Never send an event that could contain unredacted personal data.
+            logging.getLogger(__name__).error("Dropping event after Sentry PII filter failure")
+            return None
 
     def _scrub_text(self, text: str) -> str:
         """Scrub PII patterns from text."""
@@ -112,12 +113,12 @@ class SentryPIIFilter:
             scrubbed = pattern.sub(replacement, scrubbed)
         return scrubbed
 
-    def _scrub_dict(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    def _scrub_dict(self, data: dict[str, Any]) -> dict[str, Any]:
         """Scrub PII from dictionary data."""
         if not isinstance(data, dict):
             return data
 
-        scrubbed = {}
+        scrubbed: dict[str, Any] = {}
         for key, value in data.items():
             key_lower = key.lower()
 
@@ -137,7 +138,7 @@ class SentryPIIFilter:
 
         return scrubbed
 
-    def _scrub_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
+    def _scrub_request(self, request: dict[str, Any]) -> dict[str, Any]:
         """Scrub PII from request data."""
         scrubbed_request = {}
 
@@ -150,7 +151,7 @@ class SentryPIIFilter:
                 scrubbed_headers = {}
                 for header_name, header_value in (value or {}).items():
                     header_lower = header_name.lower()
-                    if any(sensitive in header_lower for sensitive in {'authorization', 'cookie', 'token', 'key'}):
+                    if any(sensitive in header_lower for sensitive in ('authorization', 'cookie', 'token', 'key')):
                         scrubbed_headers[header_name] = '[REDACTED]'
                     else:
                         scrubbed_headers[header_name] = header_value
@@ -260,9 +261,9 @@ def setup_sentry():
 
 def capture_custom_error(
     error: Exception,
-    context: Dict[str, Any] = None,
+    context: dict[str, Any] | None = None,
     user_id: str | None = None,
-    extra: Dict[str, Any] = None,
+    extra: dict[str, Any] | None = None,
     level: str = "error"
 ):
     """
@@ -296,8 +297,8 @@ def capture_message(
     message: str,
     level: str = "info",
     user_id: str | None = None,
-    extra: Dict[str, Any] = None,
-    context: Dict[str, Any] = None
+    extra: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None
 ):
     """
     Capture a custom message.

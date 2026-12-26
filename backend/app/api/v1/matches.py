@@ -1,27 +1,33 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
-from sqlalchemy.orm import Session
-from sqlalchemy import or_
-from typing import List, Optional, cast
-from datetime import datetime, timedelta, timezone
-from uuid import UUID
 import uuid
+from datetime import UTC, datetime, timedelta
+from typing import cast
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.user import User
 from app.models.match import Match
 from app.models.message import Message
+from app.models.user import User
+
 # analytics hooks can be re-added when used
 from app.schemas.match import (
     IntroRequest,
     IntroResponse,
-    MatchStatusUpdate,
     MatchResponse,
+    MatchStatusUpdate,
     MatchWithUserResponse,
 )
-from app.schemas.user import UserPublicResponse, ProfileDiscoverResponse
-from app.api.deps import get_current_user
-from app.services.matching import score_match, MIN_MATCH_SCORE
-from app.services.email import send_intro_request_notification, send_new_match_notification, send_intro_accepted_notification
+from app.schemas.user import ProfileDiscoverResponse, UserPublicResponse
+from app.services.email import (
+    send_intro_accepted_notification,
+    send_intro_request_notification,
+    send_new_match_notification,
+)
+from app.services.matching import MIN_MATCH_SCORE, score_match
 
 # Active statuses: exclude from discover/recommendations. Dismissed/unmatched can reappear (matched_before).
 ACTIVE_MATCH_STATUSES = ("saved", "viewed", "intro_requested", "connected")
@@ -100,7 +106,7 @@ async def send_invite_to_profile(
     ).first()
 
     # Rate limit check - max 20 intro requests per week
-    one_week_ago = datetime.now(timezone.utc) - timedelta(weeks=1)
+    one_week_ago = datetime.now(UTC) - timedelta(weeks=1)
     recent_intros = db.query(Match).filter(
         Match.user_id == current_user.id,
         Match.intro_requested_at.isnot(None),
@@ -118,9 +124,9 @@ async def send_invite_to_profile(
         if existing_match:
             match = existing_match
             match.status = "connected"  # type: ignore[assignment]
-            match.intro_requested_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-            match.intro_accepted_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-            match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+            match.intro_requested_at = datetime.now(UTC)  # type: ignore[assignment]
+            match.intro_accepted_at = datetime.now(UTC)  # type: ignore[assignment]
+            match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
             if match.match_score == 0:
                 inv_result = score_match(current_user, target_user)
                 match.match_score = inv_result["match_score"]
@@ -145,8 +151,8 @@ async def send_invite_to_profile(
                 interest_overlap_score=inv_result["interest_overlap_score"],
                 preference_alignment_score=inv_result["preference_alignment_score"],
                 status="connected",
-                intro_requested_at=datetime.now(timezone.utc),
-                intro_accepted_at=datetime.now(timezone.utc)
+                intro_requested_at=datetime.now(UTC),
+                intro_accepted_at=datetime.now(UTC)
             )
             db.add(match)
             db.flush()
@@ -162,8 +168,8 @@ async def send_invite_to_profile(
             reciprocal_match.interest_overlap_score = rec_result["interest_overlap_score"]
             reciprocal_match.preference_alignment_score = rec_result["preference_alignment_score"]
         reciprocal_match.status = "connected"  # type: ignore[assignment]
-        reciprocal_match.intro_accepted_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-        reciprocal_match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+        reciprocal_match.intro_accepted_at = datetime.now(UTC)  # type: ignore[assignment]
+        reciprocal_match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
 
         intro_message = Message(
             match_id=match.id,
@@ -189,8 +195,8 @@ async def send_invite_to_profile(
     if existing_match:
         match = existing_match
         match.status = "intro_requested"  # type: ignore[assignment]
-        match.intro_requested_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-        match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+        match.intro_requested_at = datetime.now(UTC)  # type: ignore[assignment]
+        match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
         if match.match_score == 0:
             inv_result = score_match(current_user, target_user)
             match.match_score = inv_result["match_score"]
@@ -215,7 +221,7 @@ async def send_invite_to_profile(
             interest_overlap_score=inv_result["interest_overlap_score"],
             preference_alignment_score=inv_result["preference_alignment_score"],
             status="intro_requested",
-            intro_requested_at=datetime.now(timezone.utc)
+            intro_requested_at=datetime.now(UTC)
         )
         db.add(match)
         db.flush()
@@ -241,9 +247,9 @@ async def send_invite_to_profile(
     }
 
 
-@router.get("", response_model=List[MatchWithUserResponse])
+@router.get("", response_model=list[MatchWithUserResponse])
 async def get_matches(
-    status_filter: Optional[str] = Query(None, description="Filter by match status"),
+    status_filter: str | None = Query(None, description="Filter by match status"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -287,16 +293,16 @@ async def get_matches(
                 user_id=cast(UUID, match.user_id),
                 target_user_id=cast(UUID, match.target_user_id),
                 match_score=cast(int, match.match_score or 0),
-                match_explanation=cast(Optional[str], match.match_explanation),
-                complementarity_score=cast(Optional[int], match.complementarity_score),
-                commitment_alignment_score=cast(Optional[int], match.commitment_alignment_score),
-                location_fit_score=cast(Optional[int], match.location_fit_score),
-                intent_score=cast(Optional[int], match.intent_score),
-                interest_overlap_score=cast(Optional[int], match.interest_overlap_score),
-                preference_alignment_score=cast(Optional[int], match.preference_alignment_score),
+                match_explanation=cast(str | None, match.match_explanation),
+                complementarity_score=cast(int | None, match.complementarity_score),
+                commitment_alignment_score=cast(int | None, match.commitment_alignment_score),
+                location_fit_score=cast(int | None, match.location_fit_score),
+                intent_score=cast(int | None, match.intent_score),
+                interest_overlap_score=cast(int | None, match.interest_overlap_score),
+                preference_alignment_score=cast(int | None, match.preference_alignment_score),
                 status=cast(str, match.status),
-                intro_requested_at=cast(Optional[datetime], match.intro_requested_at),
-                intro_accepted_at=cast(Optional[datetime], match.intro_accepted_at),
+                intro_requested_at=cast(datetime | None, match.intro_requested_at),
+                intro_accepted_at=cast(datetime | None, match.intro_accepted_at),
                 created_at=cast(datetime, match.created_at),
                 updated_at=cast(datetime, match.updated_at),
                 target_user=UserPublicResponse.model_validate(target_user),
@@ -305,7 +311,7 @@ async def get_matches(
     return result
 
 
-@router.get("/recommendations", response_model=List[ProfileDiscoverResponse])
+@router.get("/recommendations", response_model=list[ProfileDiscoverResponse])
 async def get_match_recommendations(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=50),
@@ -329,7 +335,7 @@ async def get_match_recommendations(
 
     CANDIDATE_POOL_SIZE = 500
     candidates = query.order_by(User.created_at.desc()).limit(CANDIDATE_POOL_SIZE).all()
-    scored: List[tuple[User, int]] = []
+    scored: list[tuple[User, int]] = []
     for other in candidates:
         result = score_match(current_user, other)
         if result["match_score"] >= MIN_MATCH_SCORE:
@@ -412,16 +418,16 @@ async def get_match(
         user_id=cast(UUID, match.user_id),
         target_user_id=cast(UUID, match.target_user_id),
         match_score=cast(int, match.match_score or 0),
-        match_explanation=cast(Optional[str], match.match_explanation),
-        complementarity_score=cast(Optional[int], match.complementarity_score),
-        commitment_alignment_score=cast(Optional[int], match.commitment_alignment_score),
-        location_fit_score=cast(Optional[int], match.location_fit_score),
-        intent_score=cast(Optional[int], match.intent_score),
-        interest_overlap_score=cast(Optional[int], match.interest_overlap_score),
-        preference_alignment_score=cast(Optional[int], match.preference_alignment_score),
+        match_explanation=cast(str | None, match.match_explanation),
+        complementarity_score=cast(int | None, match.complementarity_score),
+        commitment_alignment_score=cast(int | None, match.commitment_alignment_score),
+        location_fit_score=cast(int | None, match.location_fit_score),
+        intent_score=cast(int | None, match.intent_score),
+        interest_overlap_score=cast(int | None, match.interest_overlap_score),
+        preference_alignment_score=cast(int | None, match.preference_alignment_score),
         status=cast(str, match.status),
-        intro_requested_at=cast(Optional[datetime], match.intro_requested_at),
-        intro_accepted_at=cast(Optional[datetime], match.intro_accepted_at),
+        intro_requested_at=cast(datetime | None, match.intro_requested_at),
+        intro_accepted_at=cast(datetime | None, match.intro_accepted_at),
         created_at=cast(datetime, match.created_at),
         updated_at=cast(datetime, match.updated_at),
         target_user=UserPublicResponse.model_validate(target_user),
@@ -475,7 +481,7 @@ async def unmatch(
     for m in (forward, reciprocal):
         if m:
             m.status = "unmatched"  # type: ignore[assignment]
-            m.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+            m.updated_at = datetime.now(UTC)  # type: ignore[assignment]
     db.commit()
     return {"message": "Unmatched successfully", "match_id": match_id}
 
@@ -526,7 +532,7 @@ async def request_introduction(
         )
 
     # Rate limit check - max 20 intro requests per week (like YC)
-    one_week_ago = datetime.now(timezone.utc) - timedelta(weeks=1)
+    one_week_ago = datetime.now(UTC) - timedelta(weeks=1)
     recent_intros = db.query(Match).filter(
         Match.user_id == current_user.id,
         Match.intro_requested_at.isnot(None),
@@ -541,8 +547,8 @@ async def request_introduction(
 
     # Update match status and timestamp
     match.status = "intro_requested"  # type: ignore[assignment]
-    match.intro_requested_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-    match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+    match.intro_requested_at = datetime.now(UTC)  # type: ignore[assignment]
+    match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
 
     # Create intro request message
     intro_message = Message(
@@ -609,8 +615,8 @@ async def respond_to_introduction(
     if response.accept:
         # Accept the introduction
         match.status = "connected"  # type: ignore[assignment]
-        match.intro_accepted_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-        match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+        match.intro_accepted_at = datetime.now(UTC)  # type: ignore[assignment]
+        match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
 
         # Create reciprocal match record (B→A) so unmatch works for both sides
         reciprocal = db.query(Match).filter(
@@ -630,14 +636,14 @@ async def respond_to_introduction(
                 interest_overlap_score=match.interest_overlap_score,
                 preference_alignment_score=match.preference_alignment_score,
                 status="connected",
-                intro_requested_at=datetime.now(timezone.utc),
-                intro_accepted_at=datetime.now(timezone.utc)
+                intro_requested_at=datetime.now(UTC),
+                intro_accepted_at=datetime.now(UTC)
             )
             db.add(reciprocal)
         else:
             reciprocal.status = "connected"  # type: ignore[assignment]
-            reciprocal.intro_accepted_at = datetime.now(timezone.utc)  # type: ignore[assignment]
-            reciprocal.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+            reciprocal.intro_accepted_at = datetime.now(UTC)  # type: ignore[assignment]
+            reciprocal.updated_at = datetime.now(UTC)  # type: ignore[assignment]
 
         # Create acceptance message if response message provided
         if response.message:
@@ -652,7 +658,7 @@ async def respond_to_introduction(
     else:
         # Decline the introduction
         match.status = "dismissed"  # type: ignore[assignment]
-        match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+        match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
 
         # Create decline message if response message provided
         if response.message:
@@ -727,7 +733,7 @@ async def update_match_status(
         )
 
     match.status = status_update.status  # type: ignore[assignment]
-    match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+    match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
     db.commit()
     db.refresh(match)
 

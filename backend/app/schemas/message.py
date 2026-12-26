@@ -1,7 +1,7 @@
-from pydantic import BaseModel, Field
-from typing import Optional
 from datetime import datetime
 from uuid import UUID
+
+from pydantic import BaseModel, Field
 
 from app.schemas.user import UserPublicResponse
 
@@ -19,9 +19,9 @@ class MessageResponse(BaseModel):
     content: str
     message_type: str
     is_read: bool
-    read_at: Optional[datetime] = None
+    read_at: datetime | None = None
     created_at: datetime
-    sender: Optional[UserPublicResponse] = None
+    sender: UserPublicResponse | None = None
 
     class Config:
         from_attributes = True
@@ -30,7 +30,7 @@ class MessageResponse(BaseModel):
 class ConversationResponse(BaseModel):
     match_id: UUID
     other_user: UserPublicResponse
-    last_message: Optional[MessageResponse] = None
+    last_message: MessageResponse | None = None
     unread_count: int = 0
     updated_at: datetime
 

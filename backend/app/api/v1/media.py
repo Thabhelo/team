@@ -8,20 +8,22 @@ Files are stored on the local filesystem in development and should be
 configured for S3/R2 in production (see MEDIA_STORAGE_PATH).
 """
 
+import logging
 import os
 import uuid
-import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.user import User
 from app.models.match import Match
 from app.models.message import Message
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +46,8 @@ def _ensure_media_dir():
 
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_encrypted_media(
-    match_id: str = Form(...),
-    file: UploadFile = File(...),
+    match_id: Annotated[str, Form()],
+    file: Annotated[UploadFile, File()],
     iv: str = Form(...),           # Base64 AES-GCM initialization vector
     file_name: str = Form(...),    # Original filename (for display)
     file_type: str = Form(...),    # Original MIME type (for rendering)
@@ -114,7 +116,7 @@ async def upload_encrypted_media(
     db.add(message)
 
     # Update match timestamp
-    match.updated_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+    match.updated_at = datetime.now(UTC)  # type: ignore[assignment]
     db.commit()
     db.refresh(message)
 

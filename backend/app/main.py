@@ -1,23 +1,28 @@
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, Response, HTMLResponse
-from fastapi.exceptions import RequestValidationError
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
-from prometheus_fastapi_instrumentator import Instrumentator
 import logging
 import uuid
 from contextlib import asynccontextmanager
 
-from app.config import settings
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from prometheus_fastapi_instrumentator import Instrumentator
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
+from app.api import webhooks as webhooks_router
 from app.api.v1 import api_router
 from app.api.ws import router as ws_router
-from app.api import webhooks as webhooks_router
-from app.logging_config import setup_logging, log_request_metrics, get_logger_with_request_id
-from app.sentry_config import setup_sentry
+from app.config import settings
+from app.logging_config import (
+    get_logger_with_request_id,
+    log_request_metrics,
+    setup_logging,
+)
 from app.middleware.analytics import AnalyticsMiddleware
+from app.sentry_config import setup_sentry
 
 # Setup enhanced structured logging with PII scrubbing
 setup_logging()
@@ -42,12 +47,16 @@ async def lifespan(app: FastAPI):
         jwks_url = settings.get_clerk_jwks_url()
         logger.info(f"Clerk JWKS URL configured: {jwks_url}")
     except ValueError as e:
-        logger.error(f"Configuration error: {str(e)}")
-        raise RuntimeError(f"Invalid configuration: {str(e)}") from e
+        logger.error(f"Configuration error: {e!s}")
+        raise RuntimeError(f"Invalid configuration: {e!s}") from e
 
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
     from apscheduler.triggers.cron import CronTrigger
-    from app.tasks.scheduler import run_incomplete_profile_reminders, run_event_reminders
+
+    from app.tasks.scheduler import (
+        run_event_reminders,
+        run_incomplete_profile_reminders,
+    )
 
     scheduler = AsyncIOScheduler()
     scheduler.add_job(run_incomplete_profile_reminders, CronTrigger(day_of_week="mon", hour=9))
@@ -232,7 +241,7 @@ async def log_requests(request: Request, call_next):
         duration_ms = (time.time() - start_time) * 1000
 
         # Log error with context
-        request_logger.error("Request failed", extra={
+        request_logger.exception("Request failed", extra={
             "event_type": "request_error",
             "method": request.method,
             "path": request.url.path,
@@ -240,7 +249,7 @@ async def log_requests(request: Request, call_next):
             "error": str(e),
             "error_type": type(e).__name__,
             "user_id": user_id
-        }, exc_info=True)
+        })
 
         # Also log to metrics
         log_request_metrics(
@@ -307,18 +316,18 @@ async def global_exception_handler(request: Request, exc: Exception):
                 "environment": settings.ENVIRONMENT,
             }
         )
-    except Exception as sentry_error:
+    except Exception:
         # If Sentry capture fails, log it but don't crash
-        logger.error(f"Failed to capture exception to Sentry: {sentry_error}")
+        logger.exception("Failed to capture exception to Sentry")
 
     # Log locally
-    logger.error(f"[{request_id}] Unhandled exception: {str(exc)}", extra={
+    logger.error(f"[{request_id}] Unhandled exception: {exc!s}", extra={
         "request_id": request_id,
         "user_id": user_id,
         "method": request.method,
         "path": request.url.path,
         "error_type": type(exc).__name__,
-    }, exc_info=True)
+    }, exc_info=exc)
 
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -414,8 +423,8 @@ async def health_check():
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 content=health_status
             )
-    except Exception as e:
-        logger.error(f"Health check failed: {str(e)}")
+    except Exception:
+        logger.exception("Health check failed")
         health_status["status"] = "unhealthy"
         health_status["database"] = "error"
         return JSONResponse(

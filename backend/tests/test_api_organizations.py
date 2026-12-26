@@ -1,4 +1,6 @@
 import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app.models.organization import Organization, OrganizationMember
 from app.models.user import User
 
@@ -163,5 +165,5 @@ class TestOrganizationMemberConstraints:
         )
         db.add(member2)
         
-        with pytest.raises(Exception):  # Should raise IntegrityError
+        with pytest.raises(IntegrityError):
             db.commit()

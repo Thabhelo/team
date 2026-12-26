@@ -1,8 +1,12 @@
-import pytest
 from datetime import datetime, timedelta
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app.models.event import Event, UserEventRSVP
-from app.models.user import User
 from app.models.organization import Organization, OrganizationMember
+from app.models.user import User
+from app.utils.time import utc_now_naive
 
 
 @pytest.mark.api
@@ -25,13 +29,13 @@ class TestEventCRUD:
         past_event = Event(
             title="Past Event",
             description="This event is in the past for testing purposes",
-            start_datetime=datetime.utcnow() - timedelta(days=7),
+            start_datetime=utc_now_naive() - timedelta(days=7),
             timezone="America/Chicago"
         )
         future_event = Event(
             title="Future Event",
             description="This event is in the future for testing purposes",
-            start_datetime=datetime.utcnow() + timedelta(days=7),
+            start_datetime=utc_now_naive() + timedelta(days=7),
             timezone="America/Chicago"
         )
         db.add(past_event)
@@ -42,7 +46,7 @@ class TestEventCRUD:
         assert response.status_code == 200
         data = response.json()
         assert all(
-            datetime.fromisoformat(event["start_datetime"].replace("Z", "+00:00")) >= datetime.utcnow()
+            datetime.fromisoformat(event["start_datetime"]) >= utc_now_naive()
             for event in data
         )
     
@@ -53,14 +57,14 @@ class TestEventCRUD:
                 title="Workshop 1",
                 description="A workshop event for testing purposes and validation",
                 event_type="workshop",
-                start_datetime=datetime.utcnow() + timedelta(days=7),
+                start_datetime=utc_now_naive() + timedelta(days=7),
                 timezone="America/Chicago"
             ),
             Event(
                 title="Networking 1",
                 description="A networking event for testing purposes and validation",
                 event_type="networking",
-                start_datetime=datetime.utcnow() + timedelta(days=7),
+                start_datetime=utc_now_naive() + timedelta(days=7),
                 timezone="America/Chicago"
             ),
         ]
@@ -94,7 +98,7 @@ class TestEventRSVP:
         event = Event(
             title="Limited Event",
             description="Event with limited capacity for testing purposes",
-            start_datetime=datetime.utcnow() + timedelta(days=7),
+            start_datetime=utc_now_naive() + timedelta(days=7),
             timezone="America/Chicago",
             max_attendees=2,
             current_attendees=0
@@ -128,7 +132,7 @@ class TestEventRSVP:
         event = Event(
             title="Change RSVP Event",
             description="Event for testing RSVP changes and validation",
-            start_datetime=datetime.utcnow() + timedelta(days=7),
+            start_datetime=utc_now_naive() + timedelta(days=7),
             timezone="America/Chicago",
             max_attendees=10,
             current_attendees=5
@@ -156,7 +160,7 @@ class TestEventRSVP:
         event = Event(
             title="Cancel RSVP Event",
             description="Event for testing RSVP cancellation and validation",
-            start_datetime=datetime.utcnow() + timedelta(days=7),
+            start_datetime=utc_now_naive() + timedelta(days=7),
             timezone="America/Chicago",
             max_attendees=10,
             current_attendees=5
@@ -185,7 +189,7 @@ class TestEventRSVP:
         event = Event(
             title="Race Condition Test",
             description="Event for testing concurrent RSVP race conditions",
-            start_datetime=datetime.utcnow() + timedelta(days=7),
+            start_datetime=utc_now_naive() + timedelta(days=7),
             timezone="America/Chicago",
             max_attendees=1,
             current_attendees=0
@@ -260,7 +264,7 @@ class TestEventRSVPConstraints:
         event = Event(
             title="Unique RSVP Test",
             description="Event for testing unique RSVP constraint validation",
-            start_datetime=datetime.utcnow() + timedelta(days=7),
+            start_datetime=utc_now_naive() + timedelta(days=7),
             timezone="America/Chicago"
         )
         db.add(user)
@@ -275,5 +279,5 @@ class TestEventRSVPConstraints:
         rsvp2 = UserEventRSVP(user_id=user.id, event_id=event.id, rsvp_status="maybe")
         db.add(rsvp2)
         
-        with pytest.raises(Exception):  # Should raise IntegrityError
+        with pytest.raises(IntegrityError):
             db.commit()

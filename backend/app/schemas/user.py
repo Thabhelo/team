@@ -1,17 +1,17 @@
-from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
-from typing import Optional
-from datetime import datetime, date
-from uuid import UUID
 import re
+from datetime import date, datetime
 from urllib.parse import urlparse
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.constants.enums import (
-    IDEA_STATUSES,
-    READY_TO_START_OPTIONS,
     AREAS_OF_OWNERSHIP,
-    IMPORTANCE_LEVELS,
     GENDERS,
+    IDEA_STATUSES,
+    IMPORTANCE_LEVELS,
     PROFILE_STATUSES,
+    READY_TO_START_OPTIONS,
 )
 
 
@@ -24,7 +24,7 @@ class SkillItem(BaseModel):
 class ProofOfWork(BaseModel):
     type: str = Field(..., description="Type: github, portfolio, project, publication, etc.")
     url: str = Field(..., description="URL to the proof of work")
-    description: Optional[str] = Field(None, max_length=500)
+    description: str | None = Field(None, max_length=500)
 
 
 def _normalize_int(v):
@@ -46,7 +46,7 @@ def _validate_one_of_required(value: str, allowed: list[str], field_name: str) -
     return value
 
 
-def _validate_one_of_optional(value: Optional[str], allowed: list[str], field_name: str) -> Optional[str]:
+def _validate_one_of_optional(value: str | None, allowed: list[str], field_name: str) -> str | None:
     """Validate that value is in allowed list or None (for optional fields)."""
     if value is None:
         return value
@@ -72,7 +72,7 @@ def _validate_url_format(url: str) -> bool:
         result = urlparse(url)
         # Must have scheme and netloc (domain)
         return all([result.scheme, result.netloc]) and result.scheme in ['http', 'https']
-    except Exception:
+    except (ValueError, TypeError):
         return False
 
 
@@ -97,7 +97,7 @@ def _validate_linkedin_url(url: str) -> str:
     return url
 
 
-def _validate_optional_url(url: Optional[str], field_name: str) -> Optional[str]:
+def _validate_optional_url(url: str | None, field_name: str) -> str | None:
     """Validate optional URL fields - must be valid format when provided."""
     if not url or url.strip() == "":
         return None
@@ -109,7 +109,7 @@ def _validate_optional_url(url: Optional[str], field_name: str) -> Optional[str]
     return url
 
 
-def _validate_domain_specific_url(url: Optional[str], domain: str, field_name: str) -> Optional[str]:
+def _validate_domain_specific_url(url: str | None, domain: str, field_name: str) -> str | None:
     """Validate URL for specific domain (e.g., GitHub, Twitter)."""
     if not url or url.strip() == "":
         return None
@@ -128,9 +128,9 @@ def _validate_domain_specific_url(url: Optional[str], domain: str, field_name: s
 class UserOnboarding(BaseModel):
     """Full onboarding payload. Email/name optional (from Clerk token)."""
 
-    email: Optional[str] = None
-    name: Optional[str] = None
-    avatar_url: Optional[str] = None
+    email: str | None = None
+    name: str | None = None
+    avatar_url: str | None = None
 
     # Required
     linkedin_url: str = Field(..., max_length=500)
@@ -145,53 +145,53 @@ class UserOnboarding(BaseModel):
     looking_for_description: str = Field(..., max_length=1000)
 
     # Optional basics
-    gender: Optional[str] = Field(None, max_length=20)
-    birthdate: Optional[date] = None
-    location_city: Optional[str] = Field(None, max_length=100)
-    location_state: Optional[str] = Field(None, max_length=100)
-    location_country: Optional[str] = Field(None, max_length=100)
-    location_latitude: Optional[float] = None
-    location_longitude: Optional[float] = None
-    twitter_url: Optional[str] = Field(None, max_length=500)
-    instagram_url: Optional[str] = Field(None, max_length=500)
-    calendly_url: Optional[str] = Field(None, max_length=500)
-    video_intro_url: Optional[str] = Field(None, max_length=500)
-    life_story: Optional[str] = Field(None, max_length=2000)
-    hobbies: Optional[str] = Field(None, max_length=1000)
-    impressive_accomplishment: Optional[str] = Field(None, max_length=2000)
-    education_history: Optional[str] = Field(None, max_length=2000)
-    employment_history: Optional[str] = Field(None, max_length=2000)
-    experience_years: Optional[int] = Field(None, ge=0, le=70)
+    gender: str | None = Field(None, max_length=20)
+    birthdate: date | None = None
+    location_city: str | None = Field(None, max_length=100)
+    location_state: str | None = Field(None, max_length=100)
+    location_country: str | None = Field(None, max_length=100)
+    location_latitude: float | None = None
+    location_longitude: float | None = None
+    twitter_url: str | None = Field(None, max_length=500)
+    instagram_url: str | None = Field(None, max_length=500)
+    calendly_url: str | None = Field(None, max_length=500)
+    video_intro_url: str | None = Field(None, max_length=500)
+    life_story: str | None = Field(None, max_length=2000)
+    hobbies: str | None = Field(None, max_length=1000)
+    impressive_accomplishment: str | None = Field(None, max_length=2000)
+    education_history: str | None = Field(None, max_length=2000)
+    employment_history: str | None = Field(None, max_length=2000)
+    experience_years: int | None = Field(None, ge=0, le=70)
     previous_startups: int = Field(0, ge=0, le=50)
-    github_url: Optional[str] = Field(None, max_length=500)
-    portfolio_url: Optional[str] = Field(None, max_length=500)
-    commitment: Optional[str] = Field(None, max_length=50)
-    work_location_preference: Optional[str] = Field(None, max_length=50)
+    github_url: str | None = Field(None, max_length=500)
+    portfolio_url: str | None = Field(None, max_length=500)
+    commitment: str | None = Field(None, max_length=50)
+    work_location_preference: str | None = Field(None, max_length=50)
 
     # Optional startup (if building)
-    startup_name: Optional[str] = Field(None, max_length=255)
-    startup_description: Optional[str] = Field(None, max_length=2000)
-    startup_progress: Optional[str] = None
-    startup_funding: Optional[str] = None
-    domain_expertise: Optional[list[str]] = None
+    startup_name: str | None = Field(None, max_length=255)
+    startup_description: str | None = Field(None, max_length=2000)
+    startup_progress: str | None = None
+    startup_funding: str | None = None
+    domain_expertise: list[str] | None = None
 
     # Preferences (optional)
-    pref_idea_status: Optional[str] = None
-    pref_idea_importance: Optional[str] = None
-    pref_technical: Optional[bool] = None
-    pref_technical_importance: Optional[str] = None
-    pref_match_timing: Optional[bool] = None
-    pref_timing_importance: Optional[str] = None
-    pref_location_type: Optional[str] = None
-    pref_location_distance_miles: Optional[int] = Field(None, ge=1, le=5000)
-    pref_location_importance: Optional[str] = None
-    pref_age_min: Optional[int] = Field(None, ge=18, le=100)
-    pref_age_max: Optional[int] = Field(None, ge=18, le=100)
-    pref_age_importance: Optional[str] = None
-    pref_cofounder_areas: Optional[list[str]] = None
-    pref_areas_importance: Optional[str] = None
-    pref_shared_interests: Optional[bool] = None
-    pref_interests_importance: Optional[str] = None
+    pref_idea_status: str | None = None
+    pref_idea_importance: str | None = None
+    pref_technical: bool | None = None
+    pref_technical_importance: str | None = None
+    pref_match_timing: bool | None = None
+    pref_timing_importance: str | None = None
+    pref_location_type: str | None = None
+    pref_location_distance_miles: int | None = Field(None, ge=1, le=5000)
+    pref_location_importance: str | None = None
+    pref_age_min: int | None = Field(None, ge=18, le=100)
+    pref_age_max: int | None = Field(None, ge=18, le=100)
+    pref_age_importance: str | None = None
+    pref_cofounder_areas: list[str] | None = None
+    pref_areas_importance: str | None = None
+    pref_shared_interests: bool | None = None
+    pref_interests_importance: str | None = None
     alert_on_new_matches: bool = False
 
     @model_validator(mode="before")
@@ -222,7 +222,7 @@ class UserOnboarding(BaseModel):
 
     @field_validator("gender")
     @classmethod
-    def validate_gender(cls, v: Optional[str]) -> Optional[str]:
+    def validate_gender(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, GENDERS, "gender")
 
     @field_validator(
@@ -235,7 +235,7 @@ class UserOnboarding(BaseModel):
         "pref_interests_importance",
     )
     @classmethod
-    def validate_importance(cls, v: Optional[str]) -> Optional[str]:
+    def validate_importance(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, IMPORTANCE_LEVELS, "importance")
 
     @field_validator(
@@ -262,27 +262,27 @@ class UserOnboarding(BaseModel):
 
     @field_validator("github_url")
     @classmethod
-    def validate_github_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_github_url(cls, v: str | None) -> str | None:
         return _validate_domain_specific_url(v, "github.com", "GitHub URL")
 
     @field_validator("portfolio_url")
     @classmethod
-    def validate_portfolio_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_portfolio_url(cls, v: str | None) -> str | None:
         return _validate_optional_url(v, "Portfolio URL")
 
     @field_validator("calendly_url")
     @classmethod
-    def validate_calendly_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_calendly_url(cls, v: str | None) -> str | None:
         return _validate_domain_specific_url(v, "calendly.com", "Calendly URL")
 
     @field_validator("video_intro_url")
     @classmethod
-    def validate_video_intro_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_video_intro_url(cls, v: str | None) -> str | None:
         return _validate_optional_url(v, "Video intro URL")
 
     @field_validator("twitter_url")
     @classmethod
-    def validate_twitter_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_twitter_url(cls, v: str | None) -> str | None:
         # Accept both twitter.com and x.com
         if not v or v.strip() == "":
             return None
@@ -299,14 +299,16 @@ class UserOnboarding(BaseModel):
 
     @field_validator("instagram_url")
     @classmethod
-    def validate_instagram_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_instagram_url(cls, v: str | None) -> str | None:
         return _validate_domain_specific_url(v, "instagram.com", "Instagram URL")
 
     @model_validator(mode="after")
     def validate_age_range(self):
-        if self.pref_age_min is not None and self.pref_age_max is not None:
-            if self.pref_age_min > self.pref_age_max:
-                raise ValueError("pref_age_min must be <= pref_age_max")
+        if (
+            self.pref_age_min is not None and self.pref_age_max is not None
+            and self.pref_age_min > self.pref_age_max
+        ):
+            raise ValueError("pref_age_min must be <= pref_age_max")
         return self
 
     model_config = ConfigDict(populate_by_name=True)
@@ -315,83 +317,83 @@ class UserOnboarding(BaseModel):
 class UserUpdate(BaseModel):
     """Partial update; all fields optional."""
 
-    name: Optional[str] = Field(None, min_length=2, max_length=255)
-    avatar_url: Optional[str] = Field(None, max_length=500)
-    introduction: Optional[str] = Field(None, max_length=2000)
-    location: Optional[str] = Field(None, max_length=500)
-    location_city: Optional[str] = Field(None, max_length=100)
-    location_state: Optional[str] = Field(None, max_length=100)
-    location_country: Optional[str] = Field(None, max_length=100)
-    location_latitude: Optional[float] = None
-    location_longitude: Optional[float] = None
-    gender: Optional[str] = Field(None, max_length=20)
-    birthdate: Optional[date] = None
-    linkedin_url: Optional[str] = Field(None, max_length=500)
-    twitter_url: Optional[str] = Field(None, max_length=500)
-    instagram_url: Optional[str] = Field(None, max_length=500)
-    calendly_url: Optional[str] = Field(None, max_length=500)
-    video_intro_url: Optional[str] = Field(None, max_length=500)
-    github_url: Optional[str] = Field(None, max_length=500)
-    portfolio_url: Optional[str] = Field(None, max_length=500)
-    life_story: Optional[str] = Field(None, max_length=2000)
-    hobbies: Optional[str] = Field(None, max_length=1000)
-    impressive_accomplishment: Optional[str] = Field(None, max_length=2000)
-    education_history: Optional[str] = Field(None, max_length=2000)
-    employment_history: Optional[str] = Field(None, max_length=2000)
-    experience_years: Optional[int] = Field(None, ge=0, le=70)
-    previous_startups: Optional[int] = Field(None, ge=0, le=50)
-    idea_status: Optional[str] = None
-    is_technical: Optional[bool] = None
-    startup_name: Optional[str] = Field(None, max_length=255)
-    startup_description: Optional[str] = Field(None, max_length=2000)
-    startup_progress: Optional[str] = None
-    startup_funding: Optional[str] = None
-    ready_to_start: Optional[str] = None
-    commitment: Optional[str] = None
-    areas_of_ownership: Optional[list[str]] = None
-    topics_of_interest: Optional[list[str]] = None
-    domain_expertise: Optional[list[str]] = None
-    equity_expectation: Optional[str] = Field(None, max_length=500)
-    work_location_preference: Optional[str] = None
-    looking_for_description: Optional[str] = Field(None, max_length=1000)
-    pref_idea_status: Optional[str] = None
-    pref_idea_importance: Optional[str] = None
-    pref_technical: Optional[bool] = None
-    pref_technical_importance: Optional[str] = None
-    pref_match_timing: Optional[bool] = None
-    pref_timing_importance: Optional[str] = None
-    pref_location_type: Optional[str] = None
-    pref_location_distance_miles: Optional[int] = Field(None, ge=1, le=5000)
-    pref_location_importance: Optional[str] = None
-    pref_age_min: Optional[int] = Field(None, ge=18, le=100)
-    pref_age_max: Optional[int] = Field(None, ge=18, le=100)
-    pref_age_importance: Optional[str] = None
-    pref_cofounder_areas: Optional[list[str]] = None
-    pref_areas_importance: Optional[str] = None
-    pref_shared_interests: Optional[bool] = None
-    pref_interests_importance: Optional[str] = None
-    alert_on_new_matches: Optional[bool] = None
+    name: str | None = Field(None, min_length=2, max_length=255)
+    avatar_url: str | None = Field(None, max_length=500)
+    introduction: str | None = Field(None, max_length=2000)
+    location: str | None = Field(None, max_length=500)
+    location_city: str | None = Field(None, max_length=100)
+    location_state: str | None = Field(None, max_length=100)
+    location_country: str | None = Field(None, max_length=100)
+    location_latitude: float | None = None
+    location_longitude: float | None = None
+    gender: str | None = Field(None, max_length=20)
+    birthdate: date | None = None
+    linkedin_url: str | None = Field(None, max_length=500)
+    twitter_url: str | None = Field(None, max_length=500)
+    instagram_url: str | None = Field(None, max_length=500)
+    calendly_url: str | None = Field(None, max_length=500)
+    video_intro_url: str | None = Field(None, max_length=500)
+    github_url: str | None = Field(None, max_length=500)
+    portfolio_url: str | None = Field(None, max_length=500)
+    life_story: str | None = Field(None, max_length=2000)
+    hobbies: str | None = Field(None, max_length=1000)
+    impressive_accomplishment: str | None = Field(None, max_length=2000)
+    education_history: str | None = Field(None, max_length=2000)
+    employment_history: str | None = Field(None, max_length=2000)
+    experience_years: int | None = Field(None, ge=0, le=70)
+    previous_startups: int | None = Field(None, ge=0, le=50)
+    idea_status: str | None = None
+    is_technical: bool | None = None
+    startup_name: str | None = Field(None, max_length=255)
+    startup_description: str | None = Field(None, max_length=2000)
+    startup_progress: str | None = None
+    startup_funding: str | None = None
+    ready_to_start: str | None = None
+    commitment: str | None = None
+    areas_of_ownership: list[str] | None = None
+    topics_of_interest: list[str] | None = None
+    domain_expertise: list[str] | None = None
+    equity_expectation: str | None = Field(None, max_length=500)
+    work_location_preference: str | None = None
+    looking_for_description: str | None = Field(None, max_length=1000)
+    pref_idea_status: str | None = None
+    pref_idea_importance: str | None = None
+    pref_technical: bool | None = None
+    pref_technical_importance: str | None = None
+    pref_match_timing: bool | None = None
+    pref_timing_importance: str | None = None
+    pref_location_type: str | None = None
+    pref_location_distance_miles: int | None = Field(None, ge=1, le=5000)
+    pref_location_importance: str | None = None
+    pref_age_min: int | None = Field(None, ge=18, le=100)
+    pref_age_max: int | None = Field(None, ge=18, le=100)
+    pref_age_importance: str | None = None
+    pref_cofounder_areas: list[str] | None = None
+    pref_areas_importance: str | None = None
+    pref_shared_interests: bool | None = None
+    pref_interests_importance: str | None = None
+    alert_on_new_matches: bool | None = None
 
     @field_validator("idea_status")
     @classmethod
-    def validate_idea_status(cls, v: Optional[str]) -> Optional[str]:
+    def validate_idea_status(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, IDEA_STATUSES, "idea_status")
 
     @field_validator("ready_to_start")
     @classmethod
-    def validate_ready_to_start(cls, v: Optional[str]) -> Optional[str]:
+    def validate_ready_to_start(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, READY_TO_START_OPTIONS, "ready_to_start")
 
     @field_validator("areas_of_ownership")
     @classmethod
-    def validate_areas(cls, v: Optional[list[str]]) -> Optional[list[str]]:
+    def validate_areas(cls, v: list[str] | None) -> list[str] | None:
         if v is None:
             return v
         return _validate_list_items(v, AREAS_OF_OWNERSHIP, "areas_of_ownership")
 
     @field_validator("gender")
     @classmethod
-    def validate_gender(cls, v: Optional[str]) -> Optional[str]:
+    def validate_gender(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, GENDERS, "gender")
 
     @field_validator(
@@ -404,7 +406,7 @@ class UserUpdate(BaseModel):
         "pref_interests_importance",
     )
     @classmethod
-    def validate_importance(cls, v: Optional[str]) -> Optional[str]:
+    def validate_importance(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, IMPORTANCE_LEVELS, "importance")
 
     @field_validator(
@@ -420,7 +422,7 @@ class UserUpdate(BaseModel):
 
     @field_validator("linkedin_url")
     @classmethod
-    def validate_linkedin_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_linkedin_url(cls, v: str | None) -> str | None:
         if not v or v.strip() == "":
             return None
 
@@ -436,27 +438,27 @@ class UserUpdate(BaseModel):
 
     @field_validator("github_url")
     @classmethod
-    def validate_github_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_github_url(cls, v: str | None) -> str | None:
         return _validate_domain_specific_url(v, "github.com", "GitHub URL")
 
     @field_validator("portfolio_url")
     @classmethod
-    def validate_portfolio_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_portfolio_url(cls, v: str | None) -> str | None:
         return _validate_optional_url(v, "Portfolio URL")
 
     @field_validator("calendly_url")
     @classmethod
-    def validate_calendly_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_calendly_url(cls, v: str | None) -> str | None:
         return _validate_domain_specific_url(v, "calendly.com", "Calendly URL")
 
     @field_validator("video_intro_url")
     @classmethod
-    def validate_video_intro_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_video_intro_url(cls, v: str | None) -> str | None:
         return _validate_optional_url(v, "Video intro URL")
 
     @field_validator("twitter_url")
     @classmethod
-    def validate_twitter_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_twitter_url(cls, v: str | None) -> str | None:
         # Accept both twitter.com and x.com
         if not v or v.strip() == "":
             return None
@@ -473,25 +475,27 @@ class UserUpdate(BaseModel):
 
     @field_validator("instagram_url")
     @classmethod
-    def validate_instagram_url(cls, v: Optional[str]) -> Optional[str]:
+    def validate_instagram_url(cls, v: str | None) -> str | None:
         return _validate_domain_specific_url(v, "instagram.com", "Instagram URL")
 
     @model_validator(mode="after")
     def validate_age_range(self):
-        if self.pref_age_min is not None and self.pref_age_max is not None:
-            if self.pref_age_min > self.pref_age_max:
-                raise ValueError("pref_age_min must be <= pref_age_max")
+        if (
+            self.pref_age_min is not None and self.pref_age_max is not None
+            and self.pref_age_min > self.pref_age_max
+        ):
+            raise ValueError("pref_age_min must be <= pref_age_max")
         return self
 
 
 class AdminUserUpdate(UserUpdate):
     """Admin-only: update any user field plus profile_status and is_active."""
-    profile_status: Optional[str] = Field(None, description="incomplete, pending_review, approved, rejected")
-    is_active: Optional[bool] = None
+    profile_status: str | None = Field(None, description="incomplete, pending_review, approved, rejected")
+    is_active: bool | None = None
 
     @field_validator("profile_status")
     @classmethod
-    def validate_profile_status(cls, v: Optional[str]) -> Optional[str]:
+    def validate_profile_status(cls, v: str | None) -> str | None:
         return _validate_one_of_optional(v, PROFILE_STATUSES, "profile_status")
 
 
@@ -501,63 +505,63 @@ class UserResponse(BaseModel):
     id: UUID
     email: str
     name: str
-    avatar_url: Optional[str] = None
-    introduction: Optional[str] = None
-    location: Optional[str] = None
-    location_city: Optional[str] = None
-    location_state: Optional[str] = None
-    location_country: Optional[str] = None
-    location_latitude: Optional[float] = None
-    location_longitude: Optional[float] = None
-    gender: Optional[str] = None
-    birthdate: Optional[date] = None
-    linkedin_url: Optional[str] = None
-    twitter_url: Optional[str] = None
-    instagram_url: Optional[str] = None
-    calendly_url: Optional[str] = None
-    video_intro_url: Optional[str] = None
-    github_url: Optional[str] = None
-    portfolio_url: Optional[str] = None
-    life_story: Optional[str] = None
-    hobbies: Optional[str] = None
-    impressive_accomplishment: Optional[str] = None
-    education_history: Optional[str] = None
-    employment_history: Optional[str] = None
-    experience_years: Optional[int] = None
-    previous_startups: Optional[int] = Field(default=0, ge=0, le=50)
-    idea_status: Optional[str] = None
-    is_technical: Optional[bool] = None
-    startup_name: Optional[str] = None
-    startup_description: Optional[str] = None
-    startup_progress: Optional[str] = None
-    startup_funding: Optional[str] = None
-    ready_to_start: Optional[str] = None
-    commitment: Optional[str] = None
-    areas_of_ownership: Optional[list] = None
-    topics_of_interest: Optional[list] = None
-    domain_expertise: Optional[list] = None
-    equity_expectation: Optional[str] = None
-    work_location_preference: Optional[str] = None
-    looking_for_description: Optional[str] = None
-    pref_idea_status: Optional[str] = None
-    pref_idea_importance: Optional[str] = None
-    pref_technical: Optional[bool] = None
-    pref_technical_importance: Optional[str] = None
-    pref_match_timing: Optional[bool] = None
-    pref_timing_importance: Optional[str] = None
-    pref_location_type: Optional[str] = None
-    pref_location_distance_miles: Optional[int] = None
-    pref_location_importance: Optional[str] = None
-    pref_age_min: Optional[int] = None
-    pref_age_max: Optional[int] = None
-    pref_age_importance: Optional[str] = None
-    pref_cofounder_areas: Optional[list] = None
-    pref_areas_importance: Optional[str] = None
-    pref_shared_interests: Optional[bool] = None
-    pref_interests_importance: Optional[str] = None
+    avatar_url: str | None = None
+    introduction: str | None = None
+    location: str | None = None
+    location_city: str | None = None
+    location_state: str | None = None
+    location_country: str | None = None
+    location_latitude: float | None = None
+    location_longitude: float | None = None
+    gender: str | None = None
+    birthdate: date | None = None
+    linkedin_url: str | None = None
+    twitter_url: str | None = None
+    instagram_url: str | None = None
+    calendly_url: str | None = None
+    video_intro_url: str | None = None
+    github_url: str | None = None
+    portfolio_url: str | None = None
+    life_story: str | None = None
+    hobbies: str | None = None
+    impressive_accomplishment: str | None = None
+    education_history: str | None = None
+    employment_history: str | None = None
+    experience_years: int | None = None
+    previous_startups: int | None = Field(default=0, ge=0, le=50)
+    idea_status: str | None = None
+    is_technical: bool | None = None
+    startup_name: str | None = None
+    startup_description: str | None = None
+    startup_progress: str | None = None
+    startup_funding: str | None = None
+    ready_to_start: str | None = None
+    commitment: str | None = None
+    areas_of_ownership: list | None = None
+    topics_of_interest: list | None = None
+    domain_expertise: list | None = None
+    equity_expectation: str | None = None
+    work_location_preference: str | None = None
+    looking_for_description: str | None = None
+    pref_idea_status: str | None = None
+    pref_idea_importance: str | None = None
+    pref_technical: bool | None = None
+    pref_technical_importance: str | None = None
+    pref_match_timing: bool | None = None
+    pref_timing_importance: str | None = None
+    pref_location_type: str | None = None
+    pref_location_distance_miles: int | None = None
+    pref_location_importance: str | None = None
+    pref_age_min: int | None = None
+    pref_age_max: int | None = None
+    pref_age_importance: str | None = None
+    pref_cofounder_areas: list | None = None
+    pref_areas_importance: str | None = None
+    pref_shared_interests: bool | None = None
+    pref_interests_importance: str | None = None
     alert_on_new_matches: bool = False
-    behavior_agreement_accepted_at: Optional[datetime] = None
-    profile_status: Optional[str] = None
+    behavior_agreement_accepted_at: datetime | None = None
+    profile_status: str | None = None
     created_at: datetime
     updated_at: datetime
     is_active: bool = True
@@ -582,21 +586,21 @@ class UserPublicResponse(BaseModel):
 
     id: UUID
     name: str
-    avatar_url: Optional[str] = None
-    introduction: Optional[str] = None
-    location: Optional[str] = None
-    location_city: Optional[str] = None
-    location_country: Optional[str] = None
-    idea_status: Optional[str] = None
-    is_technical: Optional[bool] = None
-    commitment: Optional[str] = None
-    areas_of_ownership: Optional[list] = None
-    topics_of_interest: Optional[list] = None
-    experience_years: Optional[int] = None
-    previous_startups: Optional[int] = Field(default=0, ge=0, le=50)
-    github_url: Optional[str] = None
-    linkedin_url: Optional[str] = None
-    portfolio_url: Optional[str] = None
+    avatar_url: str | None = None
+    introduction: str | None = None
+    location: str | None = None
+    location_city: str | None = None
+    location_country: str | None = None
+    idea_status: str | None = None
+    is_technical: bool | None = None
+    commitment: str | None = None
+    areas_of_ownership: list | None = None
+    topics_of_interest: list | None = None
+    experience_years: int | None = None
+    previous_startups: int | None = Field(default=0, ge=0, le=50)
+    github_url: str | None = None
+    linkedin_url: str | None = None
+    portfolio_url: str | None = None
 
     @field_validator("previous_startups", mode="before")
     @classmethod
@@ -666,9 +670,9 @@ class UserSettings(BaseModel):
 
 
 class UserSettingsUpdate(BaseModel):
-    notifications: Optional[NotificationSettings] = None
-    privacy: Optional[PrivacySettings] = None
-    communication: Optional[CommunicationSettings] = None
+    notifications: NotificationSettings | None = None
+    privacy: PrivacySettings | None = None
+    communication: CommunicationSettings | None = None
 
 
 class UserSettingsResponse(BaseModel):

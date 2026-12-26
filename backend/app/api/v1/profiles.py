@@ -1,15 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
-from typing import List
 import uuid
 
-from app.database import get_db
-from app.models.user import User
-from app.models.match import Match
-from app.schemas.user import UserPublicResponse, ProfileDiscoverResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
 from app.api.deps import get_current_user
-from app.services.matching import score_match, MIN_MATCH_SCORE
+from app.database import get_db
+from app.models.match import Match
+from app.models.user import User
+from app.schemas.user import ProfileDiscoverResponse, UserPublicResponse
 from app.services.email import send_new_match_notification
+from app.services.matching import MIN_MATCH_SCORE, score_match
 
 router = APIRouter()
 
@@ -19,7 +19,7 @@ ACTIVE_MATCH_STATUSES = ("saved", "viewed", "intro_requested", "connected")
 PRIOR_MATCH_STATUSES = ("dismissed", "unmatched")
 
 
-@router.get("/discover", response_model=List[ProfileDiscoverResponse])
+@router.get("/discover", response_model=list[ProfileDiscoverResponse])
 async def discover_profiles(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=50),
@@ -43,7 +43,7 @@ async def discover_profiles(
 
     CANDIDATE_POOL_SIZE = 500
     candidates = query.order_by(User.created_at.desc()).limit(CANDIDATE_POOL_SIZE).all()
-    scored: List[tuple[User, int]] = []
+    scored: list[tuple[User, int]] = []
     for other in candidates:
         result = score_match(current_user, other)
         if result["match_score"] >= MIN_MATCH_SCORE:
@@ -301,7 +301,7 @@ async def unskip_profile(
     return {"message": "Profile unskipped", "profile_id": profile_id}
 
 
-@router.get("/saved", response_model=List[UserPublicResponse])
+@router.get("/saved", response_model=list[UserPublicResponse])
 async def get_saved_profiles(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -324,7 +324,7 @@ async def get_saved_profiles(
     return [user_dict[user_id] for user_id in user_ids if user_id in user_dict]
 
 
-@router.get("/skipped", response_model=List[UserPublicResponse])
+@router.get("/skipped", response_model=list[UserPublicResponse])
 async def get_skipped_profiles(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
