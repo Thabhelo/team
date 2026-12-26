@@ -134,12 +134,16 @@ def _interest_overlap_score(me: User, other: User) -> int:
 def _preference_alignment_score(me: User, other: User) -> int:
     """Preference alignment bonus (5): pref_idea_status, pref_technical, areas."""
     s = 0
-    if me.pref_idea_status and other.idea_status:
-        if me.pref_idea_status == "no_preference" or me.pref_idea_status == other.idea_status:
-            s += 1
-    if me.pref_technical is not None and other.is_technical is not None:
-        if me.pref_technical == other.is_technical:
-            s += 2
+    if (
+        me.pref_idea_status and other.idea_status
+        and (me.pref_idea_status == "no_preference" or me.pref_idea_status == other.idea_status)
+    ):
+        s += 1
+    if (
+        me.pref_technical is not None and other.is_technical is not None
+        and me.pref_technical == other.is_technical
+    ):
+        s += 2
     if me.pref_cofounder_areas and isinstance(me.pref_cofounder_areas, list):
         other_areas = _areas_set(other)
         want = {str(a).lower().strip() for a in me.pref_cofounder_areas}

@@ -1,7 +1,7 @@
-from pydantic import BaseModel, Field, field_validator
-from uuid import UUID
 from datetime import datetime
-from typing import Optional
+from uuid import UUID
+
+from pydantic import BaseModel, Field, field_validator
 
 from app.constants.enums import REPORT_TYPES
 
@@ -21,7 +21,7 @@ class ReportCreate(BaseModel):
 
 class ReportReview(BaseModel):
     status: str = Field(..., description="One of: reviewed, resolved, dismissed")
-    resolution_notes: Optional[str] = Field(None, max_length=2000)
+    resolution_notes: str | None = Field(None, max_length=2000)
 
     @field_validator("status")
     @classmethod
@@ -33,21 +33,21 @@ class ReportReview(BaseModel):
 
 class ReportResponse(BaseModel):
     id: UUID
-    reporter_id: Optional[UUID]
-    reported_user_id: Optional[UUID]
+    reporter_id: UUID | None
+    reported_user_id: UUID | None
     report_type: str
     description: str
     status: str
-    reviewed_by: Optional[UUID]
-    reviewed_at: Optional[datetime]
-    resolution_notes: Optional[str]
+    reviewed_by: UUID | None
+    reviewed_at: datetime | None
+    resolution_notes: str | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
 
 
 class ReportListItem(ReportResponse):
-    reporter_name: Optional[str] = None
-    reporter_email: Optional[str] = None
-    reported_user_name: Optional[str] = None
-    reported_user_email: Optional[str] = None
+    reporter_name: str | None = None
+    reporter_email: str | None = None
+    reported_user_name: str | None = None
+    reported_user_email: str | None = None

@@ -1,7 +1,7 @@
-from pydantic import BaseModel, Field
-from typing import Optional
 from datetime import datetime
 from uuid import UUID
+
+from pydantic import BaseModel, Field
 
 from app.schemas.user import UserPublicResponse
 
@@ -16,7 +16,7 @@ class IntroRequest(BaseModel):
 
 class IntroResponse(BaseModel):
     accept: bool = Field(..., description="Whether to accept the introduction request")
-    message: Optional[str] = Field(None, max_length=500, description="Optional response message")
+    message: str | None = Field(None, max_length=500, description="Optional response message")
 
 
 class MatchStatusUpdate(BaseModel):
@@ -28,19 +28,19 @@ class MatchResponse(BaseModel):
     user_id: UUID
     target_user_id: UUID
     match_score: int
-    match_explanation: Optional[str] = None
-    complementarity_score: Optional[int] = None
-    commitment_alignment_score: Optional[int] = None
-    location_fit_score: Optional[int] = None
-    intent_score: Optional[int] = None
-    interest_overlap_score: Optional[int] = None
-    preference_alignment_score: Optional[int] = None
+    match_explanation: str | None = None
+    complementarity_score: int | None = None
+    commitment_alignment_score: int | None = None
+    location_fit_score: int | None = None
+    intent_score: int | None = None
+    interest_overlap_score: int | None = None
+    preference_alignment_score: int | None = None
     status: str
-    intro_requested_at: Optional[datetime] = None
-    intro_accepted_at: Optional[datetime] = None
+    intro_requested_at: datetime | None = None
+    intro_accepted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
-    target_user: Optional[UserPublicResponse] = None
+    target_user: UserPublicResponse | None = None
 
     class Config:
         from_attributes = True
@@ -51,16 +51,16 @@ class MatchWithUserResponse(BaseModel):
     user_id: UUID
     target_user_id: UUID
     match_score: int
-    match_explanation: Optional[str] = None
-    complementarity_score: Optional[int] = None
-    commitment_alignment_score: Optional[int] = None
-    location_fit_score: Optional[int] = None
-    intent_score: Optional[int] = None
-    interest_overlap_score: Optional[int] = None
-    preference_alignment_score: Optional[int] = None
+    match_explanation: str | None = None
+    complementarity_score: int | None = None
+    commitment_alignment_score: int | None = None
+    location_fit_score: int | None = None
+    intent_score: int | None = None
+    interest_overlap_score: int | None = None
+    preference_alignment_score: int | None = None
     status: str
-    intro_requested_at: Optional[datetime] = None
-    intro_accepted_at: Optional[datetime] = None
+    intro_requested_at: datetime | None = None
+    intro_accepted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     target_user: UserPublicResponse

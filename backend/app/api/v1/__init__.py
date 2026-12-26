@@ -1,6 +1,19 @@
 from fastapi import APIRouter
-from app.api.v1 import users, organizations, resources, events, profiles, matches, messages, reports, admin
-from app.api.v1 import vetting, admin_review_queue, media
+
+from app.api.v1 import (
+    admin,
+    admin_review_queue,
+    events,
+    matches,
+    media,
+    messages,
+    organizations,
+    profiles,
+    reports,
+    resources,
+    users,
+    vetting,
+)
 
 api_router = APIRouter()
 

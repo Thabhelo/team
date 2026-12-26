@@ -9,11 +9,11 @@ Adds indexes on high-frequency filter columns to speed up common queries:
 - matches: composite (user_id, status) and (target_user_id, status)
 - messages: composite (match_id, recipient_id, is_read) for unread counts
 """
-from typing import Union
+
 from alembic import op
 
 revision: str = "f6a7b8c9d0e1"
-down_revision: Union[str, None] = "e5f6a7b8c9d0"
+down_revision: str | None = "e5f6a7b8c9d0"
 branch_labels = None
 depends_on = None
 

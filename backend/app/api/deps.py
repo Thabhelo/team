@@ -1,17 +1,18 @@
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
-from typing import Optional
 from functools import lru_cache
-import jwt
-from jwt import PyJWKClient
 
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import PyJWKClient
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
-from app.config import settings
 
 security = HTTPBearer()
+optional_security = HTTPBearer(auto_error=False)
 
 
 @lru_cache(maxsize=1)
@@ -76,7 +77,7 @@ async def verify_clerk_token(token: str) -> dict:
     except jwt.InvalidTokenError as e:
         # Log the specific error in development
         if settings.ENVIRONMENT == "development":
-            logger.error(f"Invalid token error: {str(e)}")
+            logger.error(f"Invalid token error: {e!s}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token"
@@ -87,10 +88,10 @@ async def verify_clerk_token(token: str) -> dict:
     except Exception as e:
         # Log the actual error in development for debugging
         if settings.ENVIRONMENT == "development":
-            logger.error(f"Token verification failed: {type(e).__name__}: {str(e)}", exc_info=True)
+            logger.exception("Token verification failed")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Could not validate credentials: {type(e).__name__}: {str(e)}"
+                detail=f"Could not validate credentials: {type(e).__name__}: {e!s}"
             )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -194,10 +195,10 @@ async def get_current_user(
     except Exception as e:
         if settings.ENVIRONMENT == "development":
             import logging
-            logging.getLogger(__name__).error(f"get_current_user failed: {type(e).__name__}: {str(e)}", exc_info=True)
+            logging.getLogger(__name__).exception("get_current_user failed")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Could not validate credentials: {type(e).__name__}: {str(e)}"
+                detail=f"Could not validate credentials: {type(e).__name__}: {e!s}"
             )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -206,9 +207,9 @@ async def get_current_user(
 
 
 async def get_optional_current_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(HTTPBearer(auto_error=False)),
+    credentials: HTTPAuthorizationCredentials | None = Depends(optional_security),
     db: Session = Depends(get_db)
-) -> Optional[User]:
+) -> User | None:
     """Get current user if token is provided, otherwise return None"""
     if not credentials:
         return None
@@ -242,12 +243,12 @@ async def get_clerk_id_from_token(
 
     except HTTPException:
         raise
-    except Exception:
-        # Don't expose internal error details
+    except Exception as exc:
+        # Keep details out of the HTTP response.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials"
-        )
+        ) from exc
 
 
 async def get_clerk_user_info_from_token(
@@ -265,6 +266,7 @@ async def get_clerk_user_info_from_token(
     If email/name are not in the token, we fetch them from Clerk's Backend API.
     """
     import logging
+
     import httpx
     logger = logging.getLogger(__name__)
     
@@ -350,9 +352,9 @@ async def get_clerk_user_info_from_token(
                     else:
                         if settings.ENVIRONMENT == "development":
                             logger.warning(f"Failed to fetch user from Clerk API: {response.status_code} - {response.text}")
-            except Exception as e:
+            except Exception:
                 if settings.ENVIRONMENT == "development":
-                    logger.error(f"Error fetching user from Clerk API: {str(e)}", exc_info=True)
+                    logger.exception("Error fetching user from Clerk API")
                 # Continue with whatever we have from token
 
         # Final fallback for name
@@ -370,10 +372,10 @@ async def get_clerk_user_info_from_token(
         raise
     except Exception as e:
         if settings.ENVIRONMENT == "development":
-            logger.error(f"Error extracting user info from token: {type(e).__name__}: {str(e)}", exc_info=True)
+            logger.exception("Error extracting user info from token")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Could not validate credentials: {type(e).__name__}: {str(e)}"
+                detail=f"Could not validate credentials: {type(e).__name__}: {e!s}"
             )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -5,34 +5,40 @@ This file demonstrates how to integrate the quality filters with the existing
 matching system. This would replace or extend the existing matches.py file.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
-from sqlalchemy.orm import Session
-from typing import List
-from datetime import datetime, timedelta
+import logging
 import uuid
+from datetime import timedelta
 
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
 from app.database import get_db
-from app.models.user import User
 from app.models.match import Match
 from app.models.message import Message
+from app.models.user import User
 from app.schemas.match import (
     IntroRequest,
 )
-from app.schemas.user import UserPublicResponse, ProfileDiscoverResponse
-from app.api.deps import get_current_user
-from app.services.matching import score_match, MIN_MATCH_SCORE
-from app.services.matching_filters import (
-    matching_quality_filter,
-    filter_candidates_for_matching,
-    validate_intro_request_eligibility,
-    FilterReason
+from app.schemas.user import ProfileDiscoverResponse, UserPublicResponse
+from app.services.email import (
+    send_intro_request_notification,
+    send_new_match_notification,
 )
-from app.services.email import send_intro_request_notification, send_new_match_notification
+from app.services.matching import MIN_MATCH_SCORE, score_match
+from app.services.matching_filters import (
+    FilterReason,
+    filter_candidates_for_matching,
+    matching_quality_filter,
+    validate_intro_request_eligibility,
+)
+from app.utils.time import utc_now_naive
 
 # Active statuses: exclude from discover/recommendations
 ACTIVE_MATCH_STATUSES = ("saved", "viewed", "intro_requested", "connected")
 PRIOR_MATCH_STATUSES = ("dismissed", "unmatched")
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -95,7 +101,7 @@ async def send_invite_to_profile(
         )
 
     # Apply auto-moderation check for current user
-    moderation_applied, moderation_message = await matching_quality_filter.apply_auto_moderation(
+    moderation_applied, _moderation_message = await matching_quality_filter.apply_auto_moderation(
         current_user, db
     )
     if moderation_applied and current_user.is_banned:
@@ -130,7 +136,7 @@ async def send_invite_to_profile(
     ).first()
 
     # Enhanced rate limit check using quality filter
-    one_week_ago = datetime.utcnow() - timedelta(weeks=1)
+    one_week_ago = utc_now_naive() - timedelta(weeks=1)
     recent_intros = db.query(Match).filter(
         Match.user_id == current_user.id,
         Match.intro_requested_at.isnot(None),
@@ -151,9 +157,9 @@ async def send_invite_to_profile(
         if existing_match:
             match = existing_match
             match.status = "connected"
-            match.intro_requested_at = datetime.utcnow()
-            match.intro_accepted_at = datetime.utcnow()
-            match.updated_at = datetime.utcnow()
+            match.intro_requested_at = utc_now_naive()
+            match.intro_accepted_at = utc_now_naive()
+            match.updated_at = utc_now_naive()
             if match.match_score == 0:
                 match.match_score = match_result["match_score"]
                 match.match_explanation = match_result["match_explanation"]
@@ -176,8 +182,8 @@ async def send_invite_to_profile(
                 interest_overlap_score=match_result["interest_overlap_score"],
                 preference_alignment_score=match_result["preference_alignment_score"],
                 status="connected",
-                intro_requested_at=datetime.utcnow(),
-                intro_accepted_at=datetime.utcnow()
+                intro_requested_at=utc_now_naive(),
+                intro_accepted_at=utc_now_naive()
             )
             db.add(match)
             db.flush()
@@ -194,8 +200,8 @@ async def send_invite_to_profile(
             reciprocal_match.preference_alignment_score = rec_result["preference_alignment_score"]
 
         reciprocal_match.status = "connected"
-        reciprocal_match.intro_accepted_at = datetime.utcnow()
-        reciprocal_match.updated_at = datetime.utcnow()
+        reciprocal_match.intro_accepted_at = utc_now_naive()
+        reciprocal_match.updated_at = utc_now_naive()
 
         intro_message = Message(
             match_id=match.id,
@@ -222,8 +228,8 @@ async def send_invite_to_profile(
     if existing_match:
         match = existing_match
         match.status = "intro_requested"
-        match.intro_requested_at = datetime.utcnow()
-        match.updated_at = datetime.utcnow()
+        match.intro_requested_at = utc_now_naive()
+        match.updated_at = utc_now_naive()
         if match.match_score == 0:
             match.match_score = match_result["match_score"]
             match.match_explanation = match_result["match_explanation"]
@@ -246,7 +252,7 @@ async def send_invite_to_profile(
             interest_overlap_score=match_result["interest_overlap_score"],
             preference_alignment_score=match_result["preference_alignment_score"],
             status="intro_requested",
-            intro_requested_at=datetime.utcnow()
+            intro_requested_at=utc_now_naive()
         )
         db.add(match)
         db.flush()
@@ -278,7 +284,7 @@ async def send_invite_to_profile(
     }
 
 
-@router.get("/recommendations", response_model=List[ProfileDiscoverResponse])
+@router.get("/recommendations", response_model=list[ProfileDiscoverResponse])
 async def get_match_recommendations(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=50),
@@ -317,14 +323,14 @@ async def get_match_recommendations(
     qualified_candidates = await filter_candidates_for_matching(candidates, db, update_metrics=False)
 
     # Score qualified candidates
-    scored: List[tuple[User, int]] = []
+    scored: list[tuple[User, int]] = []
     for other in qualified_candidates:
         try:
             result = score_match(current_user, other)
             if result["match_score"] >= MIN_MATCH_SCORE:
                 scored.append((other, result["match_score"]))
         except Exception:
-            # Log error but continue
+            logger.exception("Failed to score candidate %s", other.id)
             continue
 
     scored.sort(key=lambda x: x[1], reverse=True)
@@ -437,7 +443,7 @@ async def request_introduction(
         )
 
     # The quality filter already handles rate limiting, but keep original check for consistency
-    one_week_ago = datetime.utcnow() - timedelta(weeks=1)
+    one_week_ago = utc_now_naive() - timedelta(weeks=1)
     recent_intros = db.query(Match).filter(
         Match.user_id == current_user.id,
         Match.intro_requested_at.isnot(None),
@@ -452,8 +458,8 @@ async def request_introduction(
 
     # Update match status and timestamp
     match.status = "intro_requested"
-    match.intro_requested_at = datetime.utcnow()
-    match.updated_at = datetime.utcnow()
+    match.intro_requested_at = utc_now_naive()
+    match.updated_at = utc_now_naive()
 
     # Create intro request message
     intro_message = Message(

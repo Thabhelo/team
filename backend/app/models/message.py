@@ -1,7 +1,8 @@
-from sqlalchemy import Column, String, Boolean, Text, ForeignKey
-from sqlalchemy.dialects.postgresql import UUID, TIMESTAMP
-from sqlalchemy.sql import func
 import uuid
+
+from sqlalchemy import Boolean, Column, ForeignKey, String, Text
+from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
+from sqlalchemy.sql import func
 
 from app.database import Base
 

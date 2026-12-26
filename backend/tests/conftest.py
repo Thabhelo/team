@@ -1,6 +1,5 @@
 import os
-from datetime import datetime, timedelta
-from typing import Dict
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -11,11 +10,12 @@ from sqlalchemy.pool import NullPool
 
 # Import all models so they register with Base before table creation
 import app.models  # noqa: F401
-from app.database import Base, get_db
 from app.api.deps import get_current_user
+from app.database import Base, get_db
 
 # Import app after models to ensure proper initialization
 from app.main import app as fastapi_app
+from app.utils.time import utc_now_naive
 
 # Use PostgreSQL for tests (required for UUID support).
 # URL precedence: TEST_DATABASE_URL > DATABASE_URL > default.
@@ -57,10 +57,10 @@ def db():
         # This undoes all changes, even if tests called commit()
         db.close()
         try:
-            transaction.rollback()
-        except Exception:
-            pass  # Transaction may already be rolled back
-        connection.close()
+            if transaction.is_active:
+                transaction.rollback()
+        finally:
+            connection.close()
 
 
 @pytest.fixture(scope="function")
@@ -109,7 +109,7 @@ def client_no_auth(db):
 
 
 @pytest.fixture
-def test_user_data() -> Dict:
+def test_user_data() -> dict:
     """Sample user data for testing (matches User model and UserOnboarding required fields)."""
     return {
         "email": "test@example.com",
@@ -135,21 +135,21 @@ def mock_jwt_token() -> str:
     payload = {
         "sub": "clerk_test_user_123",
         "email": "test@example.com",
-        "iat": datetime.utcnow(),
-        "exp": datetime.utcnow() + timedelta(hours=1)
+        "iat": datetime.now(UTC),
+        "exp": datetime.now(UTC) + timedelta(hours=1)
     }
     # This is a test token, not used in production
     return jwt.encode(payload, "test_secret_key", algorithm="HS256")
 
 
 @pytest.fixture
-def auth_headers(mock_jwt_token: str) -> Dict[str, str]:
+def auth_headers(mock_jwt_token: str) -> dict[str, str]:
     """Generate authorization headers for testing"""
     return {"Authorization": f"Bearer {mock_jwt_token}"}
 
 
 @pytest.fixture
-def test_organization_data() -> Dict:
+def test_organization_data() -> dict:
     """Sample organization data for testing"""
     return {
         "name": "Test Accelerator",
@@ -163,9 +163,9 @@ def test_organization_data() -> Dict:
 
 
 @pytest.fixture
-def test_event_data() -> Dict:
+def test_event_data() -> dict:
     """Sample event data for testing"""
-    future_date = datetime.utcnow() + timedelta(days=7)
+    future_date = utc_now_naive() + timedelta(days=7)
     return {
         "title": "Test Networking Event",
         "description": "A test networking event for testing purposes and validation",
@@ -179,7 +179,7 @@ def test_event_data() -> Dict:
 
 
 @pytest.fixture
-def test_resource_data() -> Dict:
+def test_resource_data() -> dict:
     """Sample resource data for testing"""
     return {
         "title": "Test Grant Program",

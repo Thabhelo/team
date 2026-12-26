@@ -1,8 +1,20 @@
 
 import uuid
 
-from sqlalchemy import Column, String, Integer, Boolean, Text, TIMESTAMP, TypeDecorator, CHAR, Float, Date
-from sqlalchemy.dialects.postgresql import UUID as PostgreSQL_UUID, JSONB
+from sqlalchemy import (
+    CHAR,
+    TIMESTAMP,
+    Boolean,
+    Column,
+    Date,
+    Float,
+    Integer,
+    String,
+    Text,
+    TypeDecorator,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PostgreSQL_UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -23,9 +35,7 @@ class GUID(TypeDecorator):
             return dialect.type_descriptor(CHAR(36))
 
     def process_bind_param(self, value, dialect):
-        if value is None:
-            return value
-        elif dialect.name == 'postgresql':
+        if value is None or dialect.name == 'postgresql':
             return value
         else:
             if isinstance(value, uuid.UUID):

@@ -1,6 +1,7 @@
-import pytest
 from unittest.mock import Mock, patch
+
 import jwt
+import pytest
 
 from app.models.user import User
 

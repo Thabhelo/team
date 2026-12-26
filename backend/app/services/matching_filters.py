@@ -9,21 +9,29 @@ Implements comprehensive quality filtering to ensure high-quality matches:
 - Integration with existing matching system
 """
 
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import Enum
 
-from sqlalchemy import select, and_, or_, func
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    User, UserTrustScore, UserQualityMetrics, UserVerification,
-    AdminReviewQueue, Report, Match, VerificationStatus, ReviewReason, ReviewStatus
+    AdminReviewQueue,
+    Match,
+    Report,
+    ReviewReason,
+    ReviewStatus,
+    User,
+    UserQualityMetrics,
+    UserTrustScore,
+    UserVerification,
+    VerificationStatus,
 )
-from app.services.trust_score import recalculate_user_trust_score
 from app.services.quality_metrics import update_user_quality_metrics
+from app.services.trust_score import recalculate_user_trust_score
 from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -80,9 +88,9 @@ class FilterResult:
     """Result of applying quality filters."""
     allowed: bool
     result_type: FilterResultType
-    reason: Optional[FilterReason] = None
-    message: Optional[str] = None
-    flags: List[str] = None
+    reason: FilterReason | None = None
+    message: str | None = None
+    flags: list[str] = None
 
     def __post_init__(self):
         if self.flags is None:
@@ -92,7 +100,7 @@ class FilterResult:
 class MatchingQualityFilter:
     """Main quality filter service for the matching system."""
 
-    def __init__(self, config: Optional[QualityFilterConfig] = None):
+    def __init__(self, config: QualityFilterConfig | None = None):
         self.config = config or QualityFilterConfig()
 
     def can_appear_in_matches(
@@ -181,8 +189,8 @@ class MatchingQualityFilter:
                 flags=flags
             )
 
-        except Exception as e:
-            logger.error(f"Error checking appearance filter for user {user.id}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error checking appearance filter for user {user.id}")
             return FilterResult(
                 allowed=False,
                 result_type=FilterResultType.BLOCKED,
@@ -210,7 +218,7 @@ class MatchingQualityFilter:
 
             # Account age check
             if user.created_at:
-                account_age = (datetime.utcnow() - user.created_at).days
+                account_age = (utc_now_naive() - user.created_at).days
                 if account_age < self.config.min_account_age_days_for_intros:
                     return FilterResult(
                         allowed=False,
@@ -265,8 +273,8 @@ class MatchingQualityFilter:
                 flags=flags + appearance_check.flags
             )
 
-        except Exception as e:
-            logger.error(f"Error checking intro request filter for user {user.id}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error checking intro request filter for user {user.id}")
             return FilterResult(
                 allowed=False,
                 result_type=FilterResultType.BLOCKED,
@@ -278,7 +286,7 @@ class MatchingQualityFilter:
         self,
         user: User,
         session: Session
-    ) -> Tuple[bool, List[str]]:
+    ) -> tuple[bool, list[str]]:
         """
         Check for suspicious activity patterns and flag for admin review if needed.
         Returns (should_flag, reasons_list).
@@ -292,7 +300,7 @@ class MatchingQualityFilter:
 
             # Pattern 1: Very new account with aggressive activity
             if user.created_at:
-                account_age = (datetime.utcnow() - user.created_at).days
+                account_age = (utc_now_naive() - user.created_at).days
                 if account_age < 2:  # Less than 2 days old
                     # Check recent intro requests
                     recent_intros = self._count_recent_intro_requests(
@@ -334,9 +342,11 @@ class MatchingQualityFilter:
                 suspicious_indicators.append("suspicious_profile_content")
 
             # Pattern 7: No verification but claiming extensive experience
-            if trust_score_data and trust_score_data.email_domain_score == 0:  # No domain verification
-                if user.experience_years and user.experience_years > 10:
-                    suspicious_indicators.append("unverified_extensive_claims")
+            if (
+                trust_score_data and trust_score_data.email_domain_score == 0
+                and user.experience_years and user.experience_years > 10
+            ):
+                suspicious_indicators.append("unverified_extensive_claims")
 
             # Determine if should flag for review
             should_flag = len(suspicious_indicators) >= 2 or any(
@@ -352,15 +362,15 @@ class MatchingQualityFilter:
 
             return should_flag, suspicious_indicators
 
-        except Exception as e:
-            logger.error(f"Error checking suspicious activity for user {user.id}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error checking suspicious activity for user {user.id}")
             return False, []
 
     def apply_auto_moderation(
         self,
         user: User,
         session: Session
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """
         Apply automatic moderation actions based on user behavior.
         Returns (action_taken, action_description).
@@ -372,7 +382,7 @@ class MatchingQualityFilter:
             if report_count >= self.config.max_reports_before_auto_ban:
                 # Auto-ban user
                 user.is_banned = True
-                user.updated_at = datetime.utcnow()
+                user.updated_at = utc_now_naive()
 
                 self._create_admin_review_item(
                     user, session, ReviewReason.MULTIPLE_REPORTS,
@@ -396,8 +406,8 @@ class MatchingQualityFilter:
 
             return False, "No moderation action required"
 
-        except Exception as e:
-            logger.error(f"Error applying auto-moderation for user {user.id}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error applying auto-moderation for user {user.id}")
             return False, "Error during moderation check"
 
     def get_user_quality_summary(
@@ -405,7 +415,7 @@ class MatchingQualityFilter:
         user: User,
         session: Session,
         update_metrics: bool = False
-    ) -> Dict:
+    ) -> dict:
         """Get comprehensive quality summary for a user."""
         try:
             quality_metrics = self._get_quality_metrics(user, session, update_metrics)
@@ -432,7 +442,7 @@ class MatchingQualityFilter:
                 "can_send_intro_requests": can_send_intros.allowed,
                 "report_count": report_count,
                 "suspicious_flags_count": suspicious_flags,
-                "account_age_days": (datetime.utcnow() - user.created_at).days if user.created_at else 0,
+                "account_age_days": (utc_now_naive() - user.created_at).days if user.created_at else 0,
                 "is_active": user.is_active,
                 "is_banned": user.is_banned,
                 "filters": {
@@ -450,11 +460,11 @@ class MatchingQualityFilter:
                     }
                 },
                 "verification_badges": self._get_verification_badges(user, session),
-                "calculated_at": datetime.utcnow().isoformat()
+                "calculated_at": utc_now_naive().isoformat()
             }
 
         except Exception as e:
-            logger.error(f"Error getting quality summary for user {user.id}: {str(e)}")
+            logger.exception(f"Error getting quality summary for user {user.id}")
             return {"error": str(e)}
 
     # Helper methods
@@ -463,7 +473,7 @@ class MatchingQualityFilter:
         user: User,
         session: Session,
         update_if_missing: bool = False
-    ) -> Optional[UserQualityMetrics]:
+    ) -> UserQualityMetrics | None:
         """Get user quality metrics, optionally updating if missing."""
         try:
             result = session.execute(
@@ -475,12 +485,12 @@ class MatchingQualityFilter:
                 # Calculate metrics in background
                 try:
                     metrics = update_user_quality_metrics(str(user.id))
-                except Exception as e:
-                    logger.error(f"Error updating quality metrics: {str(e)}")
+                except Exception:
+                    logger.exception("Error updating quality metrics")
 
             return metrics
-        except Exception as e:
-            logger.error(f"Error getting quality metrics: {str(e)}")
+        except Exception:
+            logger.exception("Error getting quality metrics")
             return None
 
     def _get_trust_score(
@@ -488,7 +498,7 @@ class MatchingQualityFilter:
         user: User,
         session: Session,
         update_if_missing: bool = False
-    ) -> Optional[UserTrustScore]:
+    ) -> UserTrustScore | None:
         """Get user trust score, optionally updating if missing."""
         try:
             result = session.execute(
@@ -500,12 +510,12 @@ class MatchingQualityFilter:
                 # Calculate trust score in background
                 try:
                     trust_score = recalculate_user_trust_score(str(user.id))
-                except Exception as e:
-                    logger.error(f"Error updating trust score: {str(e)}")
+                except Exception:
+                    logger.exception("Error updating trust score")
 
             return trust_score
-        except Exception as e:
-            logger.error(f"Error getting trust score: {str(e)}")
+        except Exception:
+            logger.exception("Error getting trust score")
             return None
 
     def _is_email_verified(self, user: User, session: Session) -> bool:
@@ -526,11 +536,9 @@ class MatchingQualityFilter:
                 return False
 
             # Check if verification is expired
-            if verification.expires_at and verification.expires_at < datetime.utcnow():
-                return False
-
-            return True
+            return not (verification.expires_at and verification.expires_at < utc_now_naive())
         except Exception:
+            logger.exception("Failed to check email verification")
             return False
 
     def _get_report_count(self, user: User, session: Session) -> int:
@@ -541,6 +549,7 @@ class MatchingQualityFilter:
             )
             return result.scalar() or 0
         except Exception:
+            logger.exception("Failed to count reports")
             return 0
 
     def _count_suspicious_flags(self, user: User, session: Session) -> int:
@@ -549,23 +558,24 @@ class MatchingQualityFilter:
             quality_metrics = self._get_quality_metrics(user, session, False)
             return quality_metrics.suspicious_activity_flags if quality_metrics else 0
         except Exception:
+            logger.exception("Failed to count suspicious flags")
             return 0
 
     def _count_recent_intro_requests(
         self,
         user: User,
         session: Session,
-        days: Optional[int] = None,
-        hours: Optional[int] = None
+        days: int | None = None,
+        hours: int | None = None
     ) -> int:
         """Count recent introduction requests by user."""
         try:
             if days:
-                cutoff = datetime.utcnow() - timedelta(days=days)
+                cutoff = utc_now_naive() - timedelta(days=days)
             elif hours:
-                cutoff = datetime.utcnow() - timedelta(hours=hours)
+                cutoff = utc_now_naive() - timedelta(hours=hours)
             else:
-                cutoff = datetime.utcnow() - timedelta(days=7)
+                cutoff = utc_now_naive() - timedelta(days=7)
 
             result = session.execute(
                 select(func.count(Match.id)).where(
@@ -578,6 +588,7 @@ class MatchingQualityFilter:
             )
             return result.scalar() or 0
         except Exception:
+            logger.exception("Failed to count intro requests")
             return 0
 
     def _check_intro_rate_limits(self, user: User, session: Session) -> FilterResult:
@@ -605,8 +616,8 @@ class MatchingQualityFilter:
 
             return FilterResult(allowed=True, result_type=FilterResultType.ALLOWED)
 
-        except Exception as e:
-            logger.error(f"Error checking rate limits: {str(e)}")
+        except Exception:
+            logger.exception("Error checking rate limits")
             return FilterResult(
                 allowed=False,
                 result_type=FilterResultType.BLOCKED,
@@ -639,7 +650,7 @@ class MatchingQualityFilter:
         session: Session,
         reason: ReviewReason,
         description: str
-    ) -> Optional[AdminReviewQueue]:
+    ) -> AdminReviewQueue | None:
         """Create admin review queue item."""
         try:
             # Check if review item already exists for this reason
@@ -682,12 +693,12 @@ class MatchingQualityFilter:
 
             return review_item
 
-        except Exception as e:
-            logger.error(f"Error creating admin review item: {str(e)}")
+        except Exception:
+            logger.exception("Error creating admin review item")
             session.rollback()
             return None
 
-    def _get_verification_badges(self, user: User, session: Session) -> Dict[str, bool]:
+    def _get_verification_badges(self, user: User, session: Session) -> dict[str, bool]:
         """Get verification badge status for user."""
         try:
             result = session.execute(
@@ -697,7 +708,7 @@ class MatchingQualityFilter:
                         UserVerification.status == VerificationStatus.VERIFIED.value,
                         or_(
                             UserVerification.expires_at.is_(None),
-                            UserVerification.expires_at > datetime.utcnow()
+                            UserVerification.expires_at > utc_now_naive()
                         )
                     )
                 )
@@ -717,6 +728,7 @@ class MatchingQualityFilter:
 
             return badges
         except Exception:
+            logger.exception("Failed to retrieve verification badges")
             return {"email": False, "domain": False, "github": False, "linkedin": False, "manual": False}
 
 
@@ -726,10 +738,10 @@ matching_quality_filter = MatchingQualityFilter()
 
 # Convenience functions for use in API endpoints
 def filter_candidates_for_matching(
-    candidates: List[User],
+    candidates: list[User],
     session: Session,
     update_metrics: bool = False
-) -> List[User]:
+) -> list[User]:
     """Filter candidate users that can appear in matches."""
     filtered_candidates = []
 
@@ -740,8 +752,8 @@ def filter_candidates_for_matching(
             )
             if filter_result.allowed:
                 filtered_candidates.append(user)
-        except Exception as e:
-            logger.error(f"Error filtering candidate {user.id}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error filtering candidate {user.id}")
             continue
 
     return filtered_candidates

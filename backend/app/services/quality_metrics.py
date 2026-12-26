@@ -6,19 +6,24 @@ and trust score calculations. These metrics focus on profile completeness,
 activity patterns, and engagement indicators.
 """
 
-from datetime import datetime, timedelta
-from typing import Dict, Optional
 from dataclasses import dataclass
+from datetime import timedelta
 
-from sqlalchemy import select, func, and_, or_
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import (
-    User, UserQualityMetrics, Match, Message, Report,
-    UserEventRSVP, UserSavedResource
+    Match,
+    Message,
+    Report,
+    User,
+    UserEventRSVP,
+    UserQualityMetrics,
+    UserSavedResource,
 )
 from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -120,7 +125,7 @@ class QualityMetricsCalculator:
                     'report_count': report_count,
                     'suspicious_flags': suspicious_flags
                 },
-                'calculation_timestamp': datetime.utcnow().isoformat()
+                'calculation_timestamp': utc_now_naive().isoformat()
             }
 
             return UserQualityMetrics(
@@ -143,19 +148,19 @@ class QualityMetricsCalculator:
                 report_count=report_count,
                 suspicious_activity_flags=suspicious_flags,
                 detailed_metrics=detailed_metrics,
-                last_calculated=datetime.utcnow(),
+                last_calculated=utc_now_naive(),
                 calculation_version="1.0"
             )
 
         except Exception as e:
-            logger.error(
-                f"Error calculating quality metrics for user {user.id}: {str(e)}",
+            logger.exception(
+                f"Error calculating quality metrics for user {user.id}",
                 extra={"user_id": str(user.id), "error": str(e)}
             )
             # Return minimal metrics on error
             return UserQualityMetrics(
                 user_id=user.id,
-                last_calculated=datetime.utcnow(),
+                last_calculated=utc_now_naive(),
                 calculation_version="1.0"
             )
 
@@ -219,7 +224,7 @@ class QualityMetricsCalculator:
 
         try:
             if user.created_at:
-                account_age = datetime.utcnow() - user.created_at
+                account_age = utc_now_naive() - user.created_at
                 days = account_age.days
 
                 if days > 365:
@@ -245,7 +250,7 @@ class QualityMetricsCalculator:
             if user.behavior_agreement_accepted_at:
                 score += 5
 
-            now = datetime.utcnow()
+            now = utc_now_naive()
 
             recent_matches = session.execute(
                 select(func.count(Match.id)).where(
@@ -280,8 +285,8 @@ class QualityMetricsCalculator:
             resource_count = recent_resources.scalar() or 0
             score += min(10, resource_count)
 
-        except Exception as e:
-            logger.error(f"Error calculating activity score: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating activity score")
 
         return min(100, score)
 
@@ -291,7 +296,7 @@ class QualityMetricsCalculator:
             if not user.updated_at:
                 return 0
 
-            days_since_update = (datetime.utcnow() - user.updated_at).days
+            days_since_update = (utc_now_naive() - user.updated_at).days
 
             if days_since_update < 1:
                 return 100  # Active today
@@ -306,8 +311,8 @@ class QualityMetricsCalculator:
             else:
                 return 5    # Inactive
 
-        except Exception as e:
-            logger.error(f"Error calculating login frequency: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating login frequency")
             return 0
 
     def _calculate_profile_update_recency(self, user: User) -> int:
@@ -316,7 +321,7 @@ class QualityMetricsCalculator:
             if not user.updated_at:
                 return 0
 
-            days_since_update = (datetime.utcnow() - user.updated_at).days
+            days_since_update = (utc_now_naive() - user.updated_at).days
 
             if days_since_update < 7:
                 return 100
@@ -331,8 +336,8 @@ class QualityMetricsCalculator:
             else:
                 return 0
 
-        except Exception as e:
-            logger.error(f"Error calculating profile update recency: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating profile update recency")
             return 0
 
     def _calculate_message_response_rate(self, user: User, session: Session) -> float:
@@ -342,7 +347,7 @@ class QualityMetricsCalculator:
                 select(func.count(Message.id)).where(
                     and_(
                         Message.recipient_id == user.id,
-                        Message.created_at > datetime.utcnow() - timedelta(days=90)
+                        Message.created_at > utc_now_naive() - timedelta(days=90)
                     )
                 )
             )
@@ -355,7 +360,7 @@ class QualityMetricsCalculator:
                 select(func.count(Message.id)).where(
                     and_(
                         Message.sender_id == user.id,
-                        Message.created_at > datetime.utcnow() - timedelta(days=90)
+                        Message.created_at > utc_now_naive() - timedelta(days=90)
                     )
                 )
             )
@@ -363,8 +368,8 @@ class QualityMetricsCalculator:
 
             return min(1.0, sent_count / received_count)
 
-        except Exception as e:
-            logger.error(f"Error calculating message response rate: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating message response rate")
             return 0.0
 
     def _calculate_intro_acceptance_rate(self, user: User, session: Session) -> float:
@@ -395,8 +400,8 @@ class QualityMetricsCalculator:
 
             return accepted_count / received_count
 
-        except Exception as e:
-            logger.error(f"Error calculating intro acceptance rate: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating intro acceptance rate")
             return 0.0
 
     def _calculate_platform_interaction_score(self, user: User, session: Session) -> int:
@@ -436,12 +441,12 @@ class QualityMetricsCalculator:
             message_count = total_messages.scalar() or 0
             score += min(30, message_count * 2)
 
-        except Exception as e:
-            logger.error(f"Error calculating interaction score: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating interaction score")
 
         return min(100, score)
 
-    def _get_social_proof_metrics(self, user: User, session: Session) -> Dict:
+    def _get_social_proof_metrics(self, user: User, session: Session) -> dict:
         """Get social proof metrics from verification data."""
         metrics = {}
 
@@ -449,8 +454,8 @@ class QualityMetricsCalculator:
             # This would typically pull from UserVerification records
             # For now, return empty dict - will be populated by verification system
             pass
-        except Exception as e:
-            logger.error(f"Error getting social proof metrics: {str(e)}")
+        except Exception:
+            logger.exception("Error getting social proof metrics")
 
         return metrics
 
@@ -461,8 +466,8 @@ class QualityMetricsCalculator:
                 select(func.count(Report.id)).where(Report.reported_user_id == user.id)
             )
             return reports.scalar() or 0
-        except Exception as e:
-            logger.error(f"Error getting report count: {str(e)}")
+        except Exception:
+            logger.exception("Error getting report count")
             return 0
 
     def _calculate_suspicious_activity_flags(self, user: User, session: Session) -> int:
@@ -471,7 +476,7 @@ class QualityMetricsCalculator:
 
         try:
             if user.created_at and user.experience_years:
-                account_age = (datetime.utcnow() - user.created_at).days
+                account_age = (utc_now_naive() - user.created_at).days
                 if account_age < 1 and user.experience_years > 10:
                     flags += 1
 
@@ -480,7 +485,7 @@ class QualityMetricsCalculator:
                     select(func.count(Match.id)).where(
                         and_(
                             Match.requester_id == user.id,
-                            Match.created_at > datetime.utcnow() - timedelta(days=7)
+                            Match.created_at > utc_now_naive() - timedelta(days=7)
                         )
                     )
                 )
@@ -491,8 +496,8 @@ class QualityMetricsCalculator:
             if report_count > 2:
                 flags += 1
 
-        except Exception as e:
-            logger.error(f"Error calculating suspicious flags: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating suspicious flags")
 
         return flags
 
@@ -519,7 +524,7 @@ class QualityMetricsCalculator:
                 for attr, value in metrics.__dict__.items():
                     if not attr.startswith('_') and attr != 'id':
                         setattr(existing_record, attr, value)
-                existing_record.updated_at = datetime.utcnow()
+                existing_record.updated_at = utc_now_naive()
                 result = existing_record
             else:
                 session.add(metrics)
@@ -529,9 +534,9 @@ class QualityMetricsCalculator:
             session.refresh(result)
             return result
 
-        except Exception as e:
+        except Exception:
             session.rollback()
-            logger.error(f"Error saving quality metrics: {str(e)}")
+            logger.exception("Error saving quality metrics")
             raise
 
 
@@ -552,22 +557,22 @@ def update_all_quality_metrics():
             try:
                 metrics = calculator.calculate_user_quality_metrics(user, session)
                 calculator.save_quality_metrics(metrics, session)
-            except Exception as e:
-                logger.error(
-                    f"Error updating quality metrics for user {user.id}: {str(e)}"
+            except Exception:
+                logger.exception(
+                    f"Error updating quality metrics for user {user.id}"
                 )
                 continue
 
         logger.info("Completed quality metrics update for all users")
 
-    except Exception as e:
-        logger.error(f"Error in quality metrics update job: {str(e)}")
+    except Exception:
+        logger.exception("Error in quality metrics update job")
         raise
     finally:
         session.close()
 
 
-def update_user_quality_metrics(user_id: str) -> Optional[UserQualityMetrics]:
+def update_user_quality_metrics(user_id: str) -> UserQualityMetrics | None:
     """Update quality metrics for a specific user."""
     calculator = QualityMetricsCalculator()
     session = SessionLocal()
@@ -582,8 +587,8 @@ def update_user_quality_metrics(user_id: str) -> Optional[UserQualityMetrics]:
         metrics = calculator.calculate_user_quality_metrics(user, session)
         return calculator.save_quality_metrics(metrics, session)
 
-    except Exception as e:
-        logger.error(f"Error updating quality metrics for user {user_id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error updating quality metrics for user {user_id}")
         return None
     finally:
         session.close()

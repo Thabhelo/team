@@ -5,39 +5,44 @@ Unified API endpoints for user vetting, trust scores, verifications, and quality
 Provides both user-facing and admin-facing endpoints for complete vetting functionality.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
-from sqlalchemy.orm import Session
-from sqlalchemy import desc
-from typing import List, Dict, Any
-from datetime import datetime
 import uuid
+from typing import Any
 
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy import desc
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_admin_user, get_current_user
 from app.database import get_db
 from app.models import (
-    User, UserTrustScore, UserVerification, UserQualityMetrics,
-    VerificationType, VerificationStatus
+    User,
+    UserQualityMetrics,
+    UserTrustScore,
+    UserVerification,
+    VerificationStatus,
+    VerificationType,
 )
-from app.api.deps import get_current_user, get_current_admin_user
 from app.schemas.vetting import (
-    TrustScoreResponse, TrustScoreBreakdown,
-    VerificationResponse, VerificationStatusResponse,
-    QualityMetricsResponse, UserQualityDashboard,
-    VettingStatusResponse, ImprovementSuggestion
+    ImprovementSuggestion,
+    QualityMetricsResponse,
+    TrustScoreBreakdown,
+    TrustScoreResponse,
+    UserQualityDashboard,
+    VerificationResponse,
+    VerificationStatusResponse,
+    VettingStatusResponse,
 )
-from app.services.trust_score import (
-    recalculate_user_trust_score
-)
-from app.services.quality_metrics import (
-    update_user_quality_metrics
-)
-from app.services.verification import verification_service
-from app.services.matching_filters import matching_quality_filter
 from app.services.background_jobs import (
-    trigger_trust_score_recalculation,
     trigger_quality_metrics_update,
-    trigger_user_trust_score_update
+    trigger_trust_score_recalculation,
+    trigger_user_trust_score_update,
 )
+from app.services.matching_filters import matching_quality_filter
+from app.services.quality_metrics import update_user_quality_metrics
+from app.services.trust_score import recalculate_user_trust_score
+from app.services.verification import verification_service
 from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -103,11 +108,11 @@ async def get_my_vetting_status(
             quality_summary=quality_summary,
             trust_score_breakdown=trust_score_breakdown,
             improvement_suggestions=suggestions,
-            last_updated=datetime.utcnow()
+            last_updated=utc_now_naive()
         )
 
-    except Exception as e:
-        logger.error(f"Error getting vetting status for user {current_user.id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error getting vetting status for user {current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving vetting status"
@@ -146,7 +151,7 @@ async def get_my_trust_score(
                 engagement_score=0,
                 intro_acceptance_rate=0.0,
                 report_penalty=0,
-                last_calculated=datetime.utcnow(),
+                last_calculated=utc_now_naive(),
                 factors_breakdown={}
             )
 
@@ -164,8 +169,8 @@ async def get_my_trust_score(
             factors_breakdown=trust_score_data.score_factors or {}
         )
 
-    except Exception as e:
-        logger.error(f"Error getting trust score for user {current_user.id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error getting trust score for user {current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving trust score"
@@ -222,8 +227,8 @@ async def get_my_quality_metrics(
             calculation_version=metrics_data.calculation_version
         )
 
-    except Exception as e:
-        logger.error(f"Error getting quality metrics for user {current_user.id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error getting quality metrics for user {current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving quality metrics"
@@ -254,15 +259,15 @@ async def start_verification(
             created_at=verification.created_at
         )
 
-    except Exception as e:
-        logger.error(f"Error starting verification for user {current_user.id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error starting verification for user {current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error starting {verification_type.value} verification"
         )
 
 
-@router.get("/verifications", response_model=List[VerificationStatusResponse])
+@router.get("/verifications", response_model=list[VerificationStatusResponse])
 async def get_my_verifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -289,8 +294,8 @@ async def get_my_verifications(
             for v in verifications
         ]
 
-    except Exception as e:
-        logger.error(f"Error getting verifications for user {current_user.id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error getting verifications for user {current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving verifications"
@@ -321,9 +326,9 @@ async def complete_verification(
 
                 if verification:
                     verification.status = result.status.value
-                    verification.verified_at = datetime.utcnow() if result.success else None
+                    verification.verified_at = utc_now_naive() if result.success else None
                     verification.verification_data = result.data
-                    verification.updated_at = datetime.utcnow()
+                    verification.updated_at = utc_now_naive()
                     db.commit()
 
                 return {
@@ -343,8 +348,8 @@ async def complete_verification(
                 detail=f"Manual completion not supported for {verification_type.value}"
             )
 
-    except Exception as e:
-        logger.error(f"Error completing verification: {str(e)}")
+    except Exception:
+        logger.exception("Error completing verification")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error completing verification"
@@ -399,7 +404,7 @@ async def get_quality_dashboard(
             improvement_suggestions=vetting_status.improvement_suggestions,
             can_appear_in_matches=vetting_status.can_appear_in_matches,
             can_send_intro_requests=vetting_status.can_send_intro_requests,
-            last_updated=datetime.utcnow(),
+            last_updated=utc_now_naive(),
             next_milestone={
                 "target": "Reach 50 trust score",
                 "current": current_score,
@@ -408,8 +413,8 @@ async def get_quality_dashboard(
             }
         )
 
-    except Exception as e:
-        logger.error(f"Error getting quality dashboard for user {current_user.id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error getting quality dashboard for user {current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving quality dashboard"
@@ -464,7 +469,7 @@ async def get_user_vetting_status(
         verification_badges=verification_badges,
         quality_summary=quality_summary,
         improvement_suggestions=suggestions,
-        last_updated=datetime.utcnow()
+        last_updated=utc_now_naive()
     )
 
 
@@ -488,11 +493,11 @@ async def admin_recalculate_all_metrics(
         return {
             "message": "Full metrics recalculation started in background",
             "triggered_by": current_admin.name,
-            "timestamp": datetime.utcnow()
+            "timestamp": utc_now_naive()
         }
 
-    except Exception as e:
-        logger.error(f"Error triggering full recalculation: {str(e)}")
+    except Exception:
+        logger.exception("Error triggering full recalculation")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error starting recalculation"
@@ -535,7 +540,7 @@ async def admin_recalculate_user_metrics(
         "user_id": user_id,
         "user_name": user.name,
         "triggered_by": current_admin.name,
-        "timestamp": datetime.utcnow()
+        "timestamp": utc_now_naive()
     }
 
 
@@ -603,12 +608,12 @@ async def get_vetting_system_stats(
                 "users_with_quality_metrics": len(quality_metrics),
                 "total_verification_attempts": sum(v["total_attempts"] for v in verification_stats.values())
             },
-            "generated_at": datetime.utcnow(),
+            "generated_at": utc_now_naive(),
             "generated_by": current_admin.name
         }
 
-    except Exception as e:
-        logger.error(f"Error getting vetting system stats: {str(e)}")
+    except Exception:
+        logger.exception("Error getting vetting system stats")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving system statistics"
@@ -618,10 +623,10 @@ async def get_vetting_system_stats(
 # Helper functions
 def _generate_improvement_suggestions(
     user: User,
-    quality_summary: Dict[str, Any],
-    verification_badges: Dict[str, bool],
+    quality_summary: dict[str, Any],
+    verification_badges: dict[str, bool],
     db: Session
-) -> List[ImprovementSuggestion]:
+) -> list[ImprovementSuggestion]:
     """Generate personalized improvement suggestions for a user."""
     suggestions = []
 
@@ -631,7 +636,7 @@ def _generate_improvement_suggestions(
         suggestions.append(ImprovementSuggestion(
             category="profile",
             title="Complete Your Profile",
-            description="Your profile is only {}% complete. Add more details about your background, startup ideas, and what you're looking for in a co-founder.".format(profile_completeness),
+            description=f"Your profile is only {profile_completeness}% complete. Add more details about your background, startup ideas, and what you're looking for in a co-founder.",
             impact="high",
             estimated_points=15,
             action_url="/profile/edit"

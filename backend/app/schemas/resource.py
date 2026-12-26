@@ -1,24 +1,24 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import Optional
-from datetime import datetime, date
-from uuid import UUID
+from datetime import date, datetime
 from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class ResourceCreate(BaseModel):
     title: str = Field(..., min_length=5, max_length=255)
     description: str = Field(..., min_length=20, max_length=5000)
     category: str = Field(..., description="funding, mentorship, legal, accounting, prototyping, program, other")
-    resource_type: Optional[str] = Field(None, description="grant, loan, service, program, tool")
-    stage_eligibility: Optional[list[str]] = Field(default=None, max_length=10)
-    location_eligibility: Optional[list[str]] = Field(default=None, max_length=50)
-    other_eligibility: Optional[str] = Field(None, max_length=1000)
-    amount_min: Optional[Decimal] = Field(None, ge=0)
-    amount_max: Optional[Decimal] = Field(None, ge=0)
+    resource_type: str | None = Field(None, description="grant, loan, service, program, tool")
+    stage_eligibility: list[str] | None = Field(default=None, max_length=10)
+    location_eligibility: list[str] | None = Field(default=None, max_length=50)
+    other_eligibility: str | None = Field(None, max_length=1000)
+    amount_min: Decimal | None = Field(None, ge=0)
+    amount_max: Decimal | None = Field(None, ge=0)
     currency: str = Field("USD", min_length=3, max_length=3)
-    application_url: Optional[str] = Field(None, max_length=500)
-    deadline: Optional[date] = None
-    tags: Optional[list[str]] = Field(default=None, max_length=20)
+    application_url: str | None = Field(None, max_length=500)
+    deadline: date | None = None
+    tags: list[str] | None = Field(default=None, max_length=20)
 
     @field_validator("category")
     @classmethod
@@ -30,39 +30,39 @@ class ResourceCreate(BaseModel):
 
 
 class ResourceUpdate(BaseModel):
-    title: Optional[str] = Field(None, min_length=5, max_length=255)
-    description: Optional[str] = Field(None, min_length=20, max_length=5000)
-    category: Optional[str] = None
-    resource_type: Optional[str] = None
-    stage_eligibility: Optional[list[str]] = Field(default=None, max_length=10)
-    location_eligibility: Optional[list[str]] = Field(default=None, max_length=50)
-    other_eligibility: Optional[str] = Field(None, max_length=1000)
-    amount_min: Optional[Decimal] = Field(None, ge=0)
-    amount_max: Optional[Decimal] = Field(None, ge=0)
-    application_url: Optional[str] = Field(None, max_length=500)
-    deadline: Optional[date] = None
-    tags: Optional[list[str]] = Field(default=None, max_length=20)
-    is_active: Optional[bool] = None
-    is_featured: Optional[bool] = None
+    title: str | None = Field(None, min_length=5, max_length=255)
+    description: str | None = Field(None, min_length=20, max_length=5000)
+    category: str | None = None
+    resource_type: str | None = None
+    stage_eligibility: list[str] | None = Field(default=None, max_length=10)
+    location_eligibility: list[str] | None = Field(default=None, max_length=50)
+    other_eligibility: str | None = Field(None, max_length=1000)
+    amount_min: Decimal | None = Field(None, ge=0)
+    amount_max: Decimal | None = Field(None, ge=0)
+    application_url: str | None = Field(None, max_length=500)
+    deadline: date | None = None
+    tags: list[str] | None = Field(default=None, max_length=20)
+    is_active: bool | None = None
+    is_featured: bool | None = None
 
 
 class ResourceResponse(BaseModel):
     id: UUID
-    organization_id: Optional[UUID] = None
-    created_by: Optional[UUID] = None
+    organization_id: UUID | None = None
+    created_by: UUID | None = None
     title: str
     description: str
     category: str
-    resource_type: Optional[str] = None
-    stage_eligibility: Optional[list] = None
-    location_eligibility: Optional[list] = None
-    other_eligibility: Optional[str] = None
-    amount_min: Optional[Decimal] = None
-    amount_max: Optional[Decimal] = None
+    resource_type: str | None = None
+    stage_eligibility: list | None = None
+    location_eligibility: list | None = None
+    other_eligibility: str | None = None
+    amount_min: Decimal | None = None
+    amount_max: Decimal | None = None
     currency: str
-    application_url: Optional[str] = None
-    deadline: Optional[date] = None
-    tags: Optional[list] = None
+    application_url: str | None = None
+    deadline: date | None = None
+    tags: list | None = None
     is_featured: bool
     is_active: bool
     created_at: datetime

@@ -3,9 +3,10 @@ Analytics middleware for automatic API usage tracking.
 Captures response times, status codes, and endpoint usage.
 """
 
-import time
 import logging
-from typing import Callable
+import time
+from collections.abc import Callable
+
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -43,9 +44,9 @@ class AnalyticsMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
             status_code = response.status_code
-        except Exception as e:
+        except Exception:
             # Log the exception but don't break the request
-            logger.error(f"Request failed: {e}")
+            logger.exception("Request failed")
             status_code = 500
             raise
         finally:
@@ -63,8 +64,8 @@ class AnalyticsMiddleware(BaseHTTPMiddleware):
                     user_agent=request.headers.get("user-agent"),
                     ip_address=request.client.host if request.client else None,
                 )
-            except Exception as e:
+            except Exception:
                 # Don't break requests if analytics fails
-                logger.error(f"Analytics tracking failed: {e}")
+                logger.exception("Analytics tracking failed")
 
         return response

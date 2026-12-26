@@ -4,10 +4,9 @@ import json
 import logging
 import uuid
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
-from typing import Dict, Set
+from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from app.api.deps import verify_clerk_token
@@ -22,7 +21,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # In-memory connection registry: match_id -> set of (user_id, websocket)
-_connections: Dict[str, Set[tuple]] = defaultdict(set)
+_connections: dict[str, set[tuple]] = defaultdict(set)
 
 
 def _get_user_from_token(token_data: dict, db: Session) -> User | None:
@@ -42,7 +41,7 @@ async def _broadcast_to_match(match_id: str, message_data: dict, exclude_ws: Web
             continue
         try:
             await ws.send_text(payload)
-        except Exception:
+        except (OSError, RuntimeError, WebSocketDisconnect):
             dead.append((user_id, ws))
     # Clean up dead connections
     for conn in dead:
@@ -76,18 +75,23 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
         data = json.loads(raw)
-        if data.get("type") != "auth" or not data.get("token"):
+        if not isinstance(data, dict) or data.get("type") != "auth" or not data.get("token"):
             await websocket.send_text(json.dumps({"type": "auth_error", "detail": "Expected auth message"}))
             await websocket.close(code=4001, reason="Missing auth")
             return
-    except (asyncio.TimeoutError, Exception):
+    except WebSocketDisconnect:
+        return
+    except (ValueError, KeyError):
+        await websocket.close(code=4001, reason="Invalid auth message")
+        return
+    except TimeoutError:
         await websocket.close(code=4001, reason="Auth timeout")
         return
 
     # Verify JWT from auth message
     try:
         token_data = await verify_clerk_token(data["token"])
-    except Exception:
+    except HTTPException:
         await websocket.send_text(json.dumps({"type": "auth_error", "detail": "Invalid token"}))
         await websocket.close(code=4001, reason="Invalid token")
         return
@@ -158,7 +162,7 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
                 db = SessionLocal()
                 try:
                     # Rate limit check
-                    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+                    yesterday = datetime.now(UTC) - timedelta(days=1)
                     recent = db.query(Message).filter(
                         Message.sender_id == uuid.UUID(user_id),
                         Message.message_type == "message",
@@ -184,7 +188,7 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
                     # Update match timestamp
                     m = db.query(Match).filter(Match.id == match_id).first()
                     if m:
-                        m.updated_at = datetime.now(timezone.utc)
+                        m.updated_at = datetime.now(UTC)
 
                     db.commit()
                     db.refresh(message)
@@ -226,7 +230,7 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
                         Message.is_read.is_(False),
                     ).update({
                         "is_read": True,
-                        "read_at": datetime.now(timezone.utc),
+                        "read_at": datetime.now(UTC),
                     })
                     db.commit()
                 finally:
@@ -275,7 +279,7 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
                     "file_name": file_name or "file",
                     "file_type": file_type or "application/octet-stream",
                     "file_size": file_size or 0,
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "created_at": datetime.now(UTC).isoformat(),
                 }
 
                 # Send confirmation to sender
@@ -291,8 +295,8 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
 
     except WebSocketDisconnect:
         logger.info(f"WebSocket disconnected: user={user_id} match={match_id}")
-    except Exception as e:
-        logger.error(f"WebSocket error: user={user_id} match={match_id} error={e}")
+    except Exception:
+        logger.exception(f"WebSocket error: user={user_id} match={match_id}")
     finally:
         _connections[match_id].discard(conn_entry)
         if not _connections[match_id]:

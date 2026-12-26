@@ -3,11 +3,12 @@ Pydantic schemas for vetting system endpoints.
 Defines request/response models for trust scores, verifications, and quality metrics.
 """
 
-from pydantic import BaseModel, Field, validator
-from typing import List, Optional, Dict, Any
 from datetime import datetime
-from uuid import UUID
 from enum import Enum
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field, validator
 
 from app.models.vetting import VerificationType
 
@@ -49,7 +50,7 @@ class TrustScoreBreakdown(BaseModel):
     intro_acceptance_rate: float = Field(..., ge=0.0, le=1.0)
     report_penalty: int = Field(..., ge=0)
     last_calculated: datetime
-    factors_breakdown: Dict[str, Any] = Field(default_factory=dict)
+    factors_breakdown: dict[str, Any] = Field(default_factory=dict)
 
     class Config:
         from_attributes = True
@@ -67,7 +68,7 @@ class TrustScoreResponse(BaseModel):
     intro_acceptance_rate: float = Field(..., ge=0.0, le=1.0)
     report_penalty: int = Field(..., ge=0)
     last_calculated: datetime
-    factors_breakdown: Dict[str, Any] = Field(default_factory=dict)
+    factors_breakdown: dict[str, Any] = Field(default_factory=dict)
 
     class Config:
         from_attributes = True
@@ -91,16 +92,16 @@ class QualityMetricsResponse(BaseModel):
     has_video_intro: bool
 
     # Social proof metrics
-    linkedin_connections: Optional[int] = None
-    github_followers: Optional[int] = None
-    github_public_repos: Optional[int] = None
+    linkedin_connections: int | None = None
+    github_followers: int | None = None
+    github_public_repos: int | None = None
 
     # Risk indicators
     report_count: int = Field(..., ge=0)
     suspicious_activity_flags: int = Field(..., ge=0)
 
     # Metadata
-    detailed_metrics: Dict[str, Any] = Field(default_factory=dict)
+    detailed_metrics: dict[str, Any] = Field(default_factory=dict)
     last_calculated: datetime
     calculation_version: str
 
@@ -111,7 +112,7 @@ class QualityMetricsResponse(BaseModel):
 class VerificationRequest(BaseModel):
     """Request model for starting verification."""
     verification_type: VerificationType
-    additional_data: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    additional_data: dict[str, Any] | None = Field(default_factory=dict)
 
 
 class VerificationResponse(BaseModel):
@@ -119,10 +120,10 @@ class VerificationResponse(BaseModel):
     id: UUID
     verification_type: str
     status: str
-    verification_data: Optional[Dict[str, Any]] = None
-    verified_at: Optional[datetime] = None
-    expires_at: Optional[datetime] = None
-    failure_reason: Optional[str] = None
+    verification_data: dict[str, Any] | None = None
+    verified_at: datetime | None = None
+    expires_at: datetime | None = None
+    failure_reason: str | None = None
     attempts: int
     created_at: datetime
 
@@ -135,9 +136,9 @@ class VerificationStatusResponse(BaseModel):
     id: UUID
     verification_type: str
     status: str
-    verified_at: Optional[datetime] = None
-    expires_at: Optional[datetime] = None
-    failure_reason: Optional[str] = None
+    verified_at: datetime | None = None
+    expires_at: datetime | None = None
+    failure_reason: str | None = None
     attempts: int
     admin_verified: bool
     created_at: datetime
@@ -154,9 +155,9 @@ class ImprovementSuggestion(BaseModel):
     description: str = Field(..., max_length=500)
     impact: ImpactLevel
     estimated_points: int = Field(..., ge=0, le=50)
-    action_url: Optional[str] = None
+    action_url: str | None = None
     is_required: bool = False
-    deadline: Optional[datetime] = None
+    deadline: datetime | None = None
 
     @validator('title')
     def validate_title(cls, v):
@@ -177,12 +178,12 @@ class VettingStatusResponse(BaseModel):
     can_send_intro_requests: bool
 
     # Verification status
-    verification_badges: Dict[str, bool] = Field(default_factory=dict)
+    verification_badges: dict[str, bool] = Field(default_factory=dict)
 
     # Detailed information
-    quality_summary: Optional[Dict[str, Any]] = None
-    trust_score_breakdown: Optional[TrustScoreBreakdown] = None
-    improvement_suggestions: List[ImprovementSuggestion] = Field(default_factory=list)
+    quality_summary: dict[str, Any] | None = None
+    trust_score_breakdown: TrustScoreBreakdown | None = None
+    improvement_suggestions: list[ImprovementSuggestion] = Field(default_factory=list)
 
     # Metadata
     last_updated: datetime
@@ -199,21 +200,21 @@ class UserQualityDashboard(BaseModel):
     profile_completeness: int = Field(..., ge=0, le=100)
 
     # Status indicators
-    verification_badges: Dict[str, bool] = Field(default_factory=dict)
-    completion_status: Dict[str, int] = Field(default_factory=dict)  # Different area completion percentages
+    verification_badges: dict[str, bool] = Field(default_factory=dict)
+    completion_status: dict[str, int] = Field(default_factory=dict)  # Different area completion percentages
 
     # Trends and history
-    score_trend: List[Dict[str, Any]] = Field(default_factory=list)  # Historical score data
+    score_trend: list[dict[str, Any]] = Field(default_factory=list)  # Historical score data
 
     # Actionable insights
-    improvement_suggestions: List[ImprovementSuggestion] = Field(default_factory=list)
+    improvement_suggestions: list[ImprovementSuggestion] = Field(default_factory=list)
 
     # Platform access
     can_appear_in_matches: bool
     can_send_intro_requests: bool
 
     # Next milestone
-    next_milestone: Optional[Dict[str, Any]] = None
+    next_milestone: dict[str, Any] | None = None
 
     # Metadata
     last_updated: datetime
@@ -244,13 +245,13 @@ class VerificationBadges(BaseModel):
 class TrustScoreHistory(BaseModel):
     """Historical trust score data."""
     user_id: UUID
-    score_history: List[Dict[str, Any]] = Field(default_factory=list)
+    score_history: list[dict[str, Any]] = Field(default_factory=list)
     trend_direction: str = Field(..., pattern="^(up|down|stable)$")
     trend_percentage: float
     best_score: int
     worst_score: int
     average_score: float
-    date_range: Dict[str, datetime]
+    date_range: dict[str, datetime]
 
     class Config:
         from_attributes = True
@@ -258,15 +259,15 @@ class TrustScoreHistory(BaseModel):
 
 class QualityInsights(BaseModel):
     """Quality insights and recommendations."""
-    strengths: List[str] = Field(default_factory=list)
-    weaknesses: List[str] = Field(default_factory=list)
-    opportunities: List[str] = Field(default_factory=list)
-    threats: List[str] = Field(default_factory=list)
-    priority_actions: List[ImprovementSuggestion] = Field(default_factory=list)
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    opportunities: list[str] = Field(default_factory=list)
+    threats: list[str] = Field(default_factory=list)
+    priority_actions: list[ImprovementSuggestion] = Field(default_factory=list)
 
     # Benchmarking
-    percentile_ranking: Optional[int] = Field(None, ge=1, le=100)
-    compared_to_cohort: Optional[str] = None  # e.g., "similar users in your industry"
+    percentile_ranking: int | None = Field(None, ge=1, le=100)
+    compared_to_cohort: str | None = None  # e.g., "similar users in your industry"
 
     class Config:
         use_enum_values = True
@@ -281,8 +282,8 @@ class VettingSystemHealth(BaseModel):
     average_profile_completeness: float
 
     # Distribution metrics
-    trust_score_distribution: Dict[str, int] = Field(default_factory=dict)
-    verification_success_rates: Dict[str, float] = Field(default_factory=dict)
+    trust_score_distribution: dict[str, int] = Field(default_factory=dict)
+    verification_success_rates: dict[str, float] = Field(default_factory=dict)
 
     # Quality indicators
     flagged_users_percentage: float
@@ -327,9 +328,9 @@ class VettingConfiguration(BaseModel):
 
 class BulkVettingOperation(BaseModel):
     """Bulk operation on multiple users."""
-    user_ids: List[UUID] = Field(..., max_items=100)
+    user_ids: list[UUID] = Field(..., max_items=100)
     operation: str = Field(..., pattern="^(recalculate_trust|update_metrics|verify_domain|flag_review)$")
-    parameters: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    parameters: dict[str, Any] | None = Field(default_factory=dict)
     batch_size: int = Field(10, ge=1, le=50)
     notify_admins: bool = False
 
@@ -348,8 +349,8 @@ class BulkVettingResult(BaseModel):
     total_requested: int
     successful: int
     failed: int
-    results: List[Dict[str, Any]] = Field(default_factory=list)
-    errors: List[Dict[str, Any]] = Field(default_factory=list)
+    results: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, Any]] = Field(default_factory=list)
     started_at: datetime
     completed_at: datetime
     duration_seconds: float
@@ -368,22 +369,22 @@ class TrustScoreRecalculationRequest(BaseModel):
     """Request for trust score recalculation."""
     force_update: bool = False
     update_dependencies: bool = True  # Also update quality metrics
-    reason: Optional[str] = Field(None, max_length=200)
+    reason: str | None = Field(None, max_length=200)
 
 
 class VerificationCompletionRequest(BaseModel):
     """Request for completing verification."""
-    token: Optional[str] = None
-    verification_data: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    token: str | None = None
+    verification_data: dict[str, Any] | None = Field(default_factory=dict)
     admin_override: bool = False
-    admin_notes: Optional[str] = Field(None, max_length=500)
+    admin_notes: str | None = Field(None, max_length=500)
 
 
 class QualityMetricsUpdate(BaseModel):
     """Request for updating quality metrics."""
     recalculate_trust_score: bool = True
     update_verification_status: bool = True
-    reason: Optional[str] = Field(None, max_length=200)
+    reason: str | None = Field(None, max_length=200)
 
 
 class VettingAlert(BaseModel):
@@ -393,13 +394,13 @@ class VettingAlert(BaseModel):
     severity: str = Field(..., pattern="^(low|medium|high|critical)$")
     title: str
     description: str
-    user_id: Optional[UUID] = None
-    user_context: Optional[Dict[str, Any]] = None
+    user_id: UUID | None = None
+    user_context: dict[str, Any] | None = None
     resolution_required: bool
     auto_resolvable: bool
     created_at: datetime
-    resolved_at: Optional[datetime] = None
-    resolved_by: Optional[UUID] = None
+    resolved_at: datetime | None = None
+    resolved_by: UUID | None = None
 
     class Config:
         from_attributes = True
@@ -408,7 +409,7 @@ class VettingAlert(BaseModel):
 class VettingReport(BaseModel):
     """Comprehensive vetting system report."""
     report_type: str = Field(..., pattern="^(daily|weekly|monthly|custom)$")
-    date_range: Dict[str, datetime]
+    date_range: dict[str, datetime]
 
     # Summary metrics
     total_users_processed: int
@@ -422,12 +423,12 @@ class VettingReport(BaseModel):
     verification_success_rate: float
 
     # System performance
-    processing_time_metrics: Dict[str, float]
-    error_rates: Dict[str, float]
+    processing_time_metrics: dict[str, float]
+    error_rates: dict[str, float]
 
     # Insights and recommendations
-    key_insights: List[str]
-    recommendations: List[str]
+    key_insights: list[str]
+    recommendations: list[str]
     alerts_generated: int
 
     generated_by: str

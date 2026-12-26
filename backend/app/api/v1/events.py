@@ -1,31 +1,31 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
-from typing import List, Optional
-from datetime import datetime
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_optional_current_user
 from app.database import get_db
 from app.models.event import Event, UserEventRSVP
 from app.models.organization import OrganizationMember
 from app.models.user import User
-from app.schemas.event import EventCreate, EventUpdate, EventRSVP, EventResponse
-from app.api.deps import get_current_user, get_optional_current_user
+from app.schemas.event import EventCreate, EventResponse, EventRSVP, EventUpdate
+from app.utils.time import utc_now_naive
 
 router = APIRouter()
 
 
-@router.get("", response_model=List[EventResponse])
+@router.get("", response_model=list[EventResponse])
 async def list_events(
     q: str = Query(None, description="Search query for title or description"),
-    event_type: Optional[str] = Query(None, description="Filter by event type"),
-    location_type: Optional[str] = Query(None, description="Filter by location type"),
-    organization_id: Optional[str] = Query(None, description="Filter by organization"),
+    event_type: str | None = Query(None, description="Filter by event type"),
+    location_type: str | None = Query(None, description="Filter by location type"),
+    organization_id: str | None = Query(None, description="Filter by organization"),
     upcoming_only: bool = Query(True, description="Show only upcoming events"),
     featured_only: bool = Query(False, description="Show only featured events"),
     sort_by: str = Query("date", description="Sort by: date, relevance, featured"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User | None = Depends(get_optional_current_user)
 ):
     """List events with search and filters - public endpoint"""
     from sqlalchemy import or_
@@ -50,7 +50,7 @@ async def list_events(
     if organization_id:
         query = query.filter(Event.organization_id == organization_id)
     if upcoming_only:
-        query = query.filter(Event.start_datetime >= datetime.utcnow())
+        query = query.filter(Event.start_datetime >= utc_now_naive())
     if featured_only:
         query = query.filter(Event.is_featured)
 
@@ -78,7 +78,7 @@ async def list_events(
 async def get_event(
     event_id: str,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User | None = Depends(get_optional_current_user)
 ):
     """Get event by ID - public endpoint"""
     event = db.query(Event).filter(
@@ -98,7 +98,7 @@ async def get_event(
 @router.post("", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
 async def create_event(
     event_data: EventCreate,
-    organization_id: Optional[str] = Query(None, description="Associate with organization"),
+    organization_id: str | None = Query(None, description="Associate with organization"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -222,12 +222,14 @@ async def rsvp_to_event(
         net_attendee_change = -1
 
     # Check capacity AFTER calculating net change
-    if net_attendee_change > 0 and event.max_attendees:
-        if event.current_attendees >= event.max_attendees:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Event is at full capacity"
-            )
+    if (
+        net_attendee_change > 0 and event.max_attendees
+        and event.current_attendees >= event.max_attendees
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Event is at full capacity"
+        )
 
     # Apply the RSVP change
     if existing_rsvp:
@@ -290,5 +292,3 @@ async def delete_event(
 
     event.is_active = False  # type: ignore[assignment]
     db.commit()
-
-    return None

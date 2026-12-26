@@ -13,36 +13,31 @@ Each verification method has its own handler and validation logic.
 
 import re
 import secrets
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 import httpx
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
-from app.models import (
-    User, UserVerification, VerificationType, VerificationStatus
-)
-from app.utils.logging import get_logger
 from app.config import settings
+from app.models import User, UserVerification, VerificationStatus, VerificationType
+from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
 
 class VerificationError(Exception):
     """Base exception for verification errors."""
-    pass
 
 
 class VerificationTimeoutError(VerificationError):
     """Verification timed out."""
-    pass
 
 
 class VerificationAPIError(VerificationError):
     """External API error during verification."""
-    pass
 
 
 @dataclass
@@ -50,9 +45,9 @@ class VerificationResult:
     """Result of a verification attempt."""
     success: bool
     status: VerificationStatus
-    data: Optional[Dict] = None
-    error_message: Optional[str] = None
-    expires_at: Optional[datetime] = None
+    data: dict | None = None
+    error_message: str | None = None
+    expires_at: datetime | None = None
 
 
 class BaseVerificationHandler:
@@ -71,10 +66,7 @@ class BaseVerificationHandler:
         if verification.status != VerificationStatus.VERIFIED:
             return False
 
-        if verification.expires_at and verification.expires_at < datetime.utcnow():
-            return False
-
-        return True
+        return not (verification.expires_at and verification.expires_at < utc_now_naive())
 
 
 class EmailVerificationHandler(BaseVerificationHandler):
@@ -82,7 +74,7 @@ class EmailVerificationHandler(BaseVerificationHandler):
 
     def __init__(self):
         super().__init__(VerificationType.EMAIL)
-        self.verification_tokens: Dict[str, Dict] = {}  # In-memory store for demo
+        self.verification_tokens: dict[str, dict] = {}  # In-memory store for demo
 
     async def verify(self, user: User, **kwargs) -> VerificationResult:
         """
@@ -92,14 +84,14 @@ class EmailVerificationHandler(BaseVerificationHandler):
         try:
             # Generate verification token
             token = secrets.token_urlsafe(32)
-            expires_at = datetime.utcnow() + timedelta(hours=24)
+            expires_at = utc_now_naive() + timedelta(hours=24)
 
             # Store token data
             self.verification_tokens[token] = {
                 'user_id': str(user.id),
                 'email': user.email,
                 'expires_at': expires_at,
-                'created_at': datetime.utcnow()
+                'created_at': utc_now_naive()
             }
 
             # Send verification email
@@ -130,11 +122,11 @@ class EmailVerificationHandler(BaseVerificationHandler):
             )
 
         except Exception as e:
-            logger.error(f"Email verification failed for user {user.id}: {str(e)}")
+            logger.exception(f"Email verification failed for user {user.id}")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"Failed to send verification email: {str(e)}"
+                error_message=f"Failed to send verification email: {e!s}"
             )
 
     async def complete_email_verification(self, token: str) -> VerificationResult:
@@ -150,7 +142,7 @@ class EmailVerificationHandler(BaseVerificationHandler):
                 )
 
             # Check if token has expired
-            if token_data['expires_at'] < datetime.utcnow():
+            if token_data['expires_at'] < utc_now_naive():
                 # Clean up expired token
                 del self.verification_tokens[token]
                 return VerificationResult(
@@ -174,17 +166,17 @@ class EmailVerificationHandler(BaseVerificationHandler):
                 data={
                     'user_id': user_id,
                     'email': email,
-                    'verified_at': datetime.utcnow().isoformat(),
+                    'verified_at': utc_now_naive().isoformat(),
                     'method': 'email_link'
                 }
             )
 
         except Exception as e:
-            logger.error(f"Email verification completion failed: {str(e)}")
+            logger.exception("Email verification completion failed")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"Verification failed: {str(e)}"
+                error_message=f"Verification failed: {e!s}"
             )
 
 
@@ -248,16 +240,16 @@ class DomainVerificationHandler(BaseVerificationHandler):
                 'domain': domain,
                 'domain_type': domain_type,
                 'email': user.email,
-                'verified_at': datetime.utcnow().isoformat(),
+                'verified_at': utc_now_naive().isoformat(),
                 'method': 'domain_classification',
                 'email_verification_required': email_verification_required
             }
 
             # Set expiration based on domain type
             if domain_type in ['educational', 'government']:
-                expires_at = datetime.utcnow() + timedelta(days=365)  # 1 year
+                expires_at = utc_now_naive() + timedelta(days=365)  # 1 year
             else:
-                expires_at = datetime.utcnow() + timedelta(days=180)  # 6 months
+                expires_at = utc_now_naive() + timedelta(days=180)  # 6 months
 
             logger.info(
                 f"Domain verification successful for user {user.id}: {domain} ({domain_type})",
@@ -276,11 +268,11 @@ class DomainVerificationHandler(BaseVerificationHandler):
             )
 
         except Exception as e:
-            logger.error(f"Domain verification failed for user {user.id}: {str(e)}")
+            logger.exception(f"Domain verification failed for user {user.id}")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"Domain verification error: {str(e)}"
+                error_message=f"Domain verification error: {e!s}"
             )
 
     def _classify_domain(self, domain: str) -> str:
@@ -353,7 +345,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
             verification_data = {
                 'username': username,
                 'profile_url': f"https://github.com/{username}",
-                'verified_at': datetime.utcnow().isoformat(),
+                'verified_at': utc_now_naive().isoformat(),
                 'method': 'github_api',
                 'profile_data': enriched_data,
                 'validation_score': validation_result['score']
@@ -372,18 +364,18 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                 success=True,
                 status=VerificationStatus.VERIFIED,
                 data=verification_data,
-                expires_at=datetime.utcnow() + timedelta(days=90)  # Re-verify quarterly
+                expires_at=utc_now_naive() + timedelta(days=90)  # Re-verify quarterly
             )
 
         except Exception as e:
-            logger.error(f"GitHub verification failed for user {user.id}: {str(e)}")
+            logger.exception(f"GitHub verification failed for user {user.id}")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"GitHub verification error: {str(e)}"
+                error_message=f"GitHub verification error: {e!s}"
             )
 
-    def _extract_username(self, github_url: str) -> Optional[str]:
+    def _extract_username(self, github_url: str) -> str | None:
         """Extract username from GitHub URL."""
         patterns = [
             r'github\.com/([^/]+)/?$',
@@ -400,7 +392,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                     return username
         return None
 
-    async def _fetch_github_profile(self, username: str) -> Optional[Dict]:
+    async def _fetch_github_profile(self, username: str) -> dict | None:
         """Fetch user profile from GitHub API."""
         try:
             headers = {'User-Agent': 'CofounderMatching/1.0'}
@@ -425,11 +417,11 @@ class GitHubVerificationHandler(BaseVerificationHandler):
         except httpx.TimeoutException:
             logger.error(f"GitHub API timeout for user {username}")
             raise VerificationTimeoutError("GitHub API request timed out")
-        except Exception as e:
-            logger.error(f"Error fetching GitHub profile for {username}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error fetching GitHub profile for {username}")
             return None
 
-    def _validate_github_profile(self, github_data: Dict) -> Dict:
+    def _validate_github_profile(self, github_data: dict) -> dict:
         """Validate GitHub profile and assign quality score."""
         score = 0
         reasons = []
@@ -454,7 +446,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
         created_at = github_data.get('created_at')
         if created_at:
             try:
-                account_date = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+                account_date = datetime.fromisoformat(created_at)
                 account_age_days = (datetime.now(account_date.tzinfo) - account_date).days
 
                 if account_age_days > 365:  # 1+ years
@@ -466,7 +458,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                 else:
                     reasons.append("Very new account (less than 30 days)")
 
-            except Exception as e:
+            except (TypeError, ValueError, OverflowError) as e:
                 logger.warning(f"Error parsing GitHub account creation date: {e}")
 
         # Repository and activity indicators
@@ -482,7 +474,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
         updated_at = github_data.get('updated_at')
         if updated_at:
             try:
-                last_update = datetime.fromisoformat(updated_at.replace('Z', '+00:00'))
+                last_update = datetime.fromisoformat(updated_at)
                 days_since_update = (datetime.now(last_update.tzinfo) - last_update).days
 
                 if days_since_update < 30:
@@ -491,7 +483,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                     score += 5
                 else:
                     reasons.append("No recent activity")
-            except Exception as e:
+            except (TypeError, ValueError, OverflowError) as e:
                 logger.warning(f"Error parsing GitHub last update date: {e}")
 
         # Minimum score threshold
@@ -505,7 +497,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
             'reason': '; '.join(reasons) if reasons else None
         }
 
-    async def _enrich_github_data(self, username: str, profile_data: Dict) -> Dict:
+    async def _enrich_github_data(self, username: str, profile_data: dict) -> dict:
         """Enrich GitHub data with additional information."""
         enriched = profile_data.copy()
 
@@ -521,19 +513,19 @@ class GitHubVerificationHandler(BaseVerificationHandler):
             created_at = profile_data.get('created_at')
             if created_at:
                 try:
-                    account_date = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+                    account_date = datetime.fromisoformat(created_at)
                     enriched['account_age_days'] = (datetime.now(account_date.tzinfo) - account_date).days
-                except Exception:
-                    pass
+                except (TypeError, ValueError, OverflowError):
+                    logger.debug("Invalid GitHub timestamp", exc_info=True)
 
             enriched['activity_score'] = self._calculate_activity_score(enriched)
 
-        except Exception as e:
-            logger.warning(f"Error enriching GitHub data for {username}: {e}")
+        except Exception:
+            logger.warning("Error enriching GitHub data for %s", username, exc_info=True)
 
         return enriched
 
-    async def _fetch_github_repositories(self, username: str, limit: int = 10) -> Optional[List[Dict]]:
+    async def _fetch_github_repositories(self, username: str, limit: int = 10) -> list[dict] | None:
         """Fetch user's public repositories."""
         try:
             headers = {'User-Agent': 'CofounderMatching/1.0'}
@@ -553,11 +545,11 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                     logger.warning(f"Failed to fetch repositories for {username}: {response.status_code}")
                     return None
 
-        except Exception as e:
-            logger.error(f"Error fetching GitHub repositories for {username}: {str(e)}")
+        except Exception:
+            logger.exception(f"Error fetching GitHub repositories for {username}")
             return None
 
-    def _calculate_activity_score(self, github_data: Dict) -> int:
+    def _calculate_activity_score(self, github_data: dict) -> int:
         """Calculate activity score based on GitHub profile data."""
         score = 0
 
@@ -565,7 +557,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
         updated_at = github_data.get('updated_at')
         if updated_at:
             try:
-                last_update = datetime.fromisoformat(updated_at.replace('Z', '+00:00'))
+                last_update = datetime.fromisoformat(updated_at)
                 days_since_update = (datetime.now(last_update.tzinfo) - last_update).days
 
                 if days_since_update < 7:
@@ -574,8 +566,8 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                     score += 20
                 elif days_since_update < 90:
                     score += 10
-            except Exception:
-                pass
+            except (TypeError, ValueError, OverflowError):
+                logger.debug("Invalid GitHub timestamp", exc_info=True)
 
         # Repository activity
         public_repos = github_data.get('public_repos', 0)
@@ -648,7 +640,7 @@ class LinkedInVerificationHandler(BaseVerificationHandler):
                 'method': 'manual_review_required',
                 'verification_type': 'linkedin_profile',
                 'requires_manual_review': True,
-                'submitted_at': datetime.utcnow().isoformat()
+                'submitted_at': utc_now_naive().isoformat()
             }
 
             logger.info(
@@ -663,15 +655,15 @@ class LinkedInVerificationHandler(BaseVerificationHandler):
                 success=True,
                 status=VerificationStatus.PENDING,
                 data=verification_data,
-                expires_at=datetime.utcnow() + timedelta(days=7)  # Admin review window
+                expires_at=utc_now_naive() + timedelta(days=7)  # Admin review window
             )
 
         except Exception as e:
-            logger.error(f"LinkedIn verification failed for user {user.id}: {str(e)}")
+            logger.exception(f"LinkedIn verification failed for user {user.id}")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"LinkedIn verification error: {str(e)}"
+                error_message=f"LinkedIn verification error: {e!s}"
             )
 
 
@@ -681,7 +673,7 @@ class ManualVerificationHandler(BaseVerificationHandler):
     def __init__(self):
         super().__init__(VerificationType.MANUAL)
 
-    async def verify(self, user: User, admin_id: str = None, **kwargs) -> VerificationResult:
+    async def verify(self, user: User, admin_id: str | None = None, **kwargs) -> VerificationResult:
         """Create manual verification request for admin review."""
         try:
             verification_data = {
@@ -697,7 +689,7 @@ class ManualVerificationHandler(BaseVerificationHandler):
                     'github_url': user.github_url,
                     'portfolio_url': user.portfolio_url
                 },
-                'submitted_at': datetime.utcnow().isoformat()
+                'submitted_at': utc_now_naive().isoformat()
             }
 
             logger.info(
@@ -712,15 +704,15 @@ class ManualVerificationHandler(BaseVerificationHandler):
                 success=True,
                 status=VerificationStatus.PENDING,
                 data=verification_data,
-                expires_at=datetime.utcnow() + timedelta(days=14)  # Admin review window
+                expires_at=utc_now_naive() + timedelta(days=14)  # Admin review window
             )
 
         except Exception as e:
-            logger.error(f"Manual verification request failed for user {user.id}: {str(e)}")
+            logger.exception(f"Manual verification request failed for user {user.id}")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"Manual verification error: {str(e)}"
+                error_message=f"Manual verification error: {e!s}"
             )
 
     async def complete_manual_verification(
@@ -728,7 +720,7 @@ class ManualVerificationHandler(BaseVerificationHandler):
         user_id: str,
         admin_id: str,
         approved: bool,
-        admin_notes: str = None
+        admin_notes: str | None = None
     ) -> VerificationResult:
         """Complete manual verification by admin."""
         try:
@@ -739,7 +731,7 @@ class ManualVerificationHandler(BaseVerificationHandler):
                 'admin_id': admin_id,
                 'approved': approved,
                 'admin_notes': admin_notes,
-                'completed_at': datetime.utcnow().isoformat(),
+                'completed_at': utc_now_naive().isoformat(),
                 'method': 'manual_admin_verification'
             }
 
@@ -756,15 +748,15 @@ class ManualVerificationHandler(BaseVerificationHandler):
                 success=True,
                 status=status,
                 data=verification_data,
-                expires_at=datetime.utcnow() + timedelta(days=365) if approved else None
+                expires_at=utc_now_naive() + timedelta(days=365) if approved else None
             )
 
         except Exception as e:
-            logger.error(f"Manual verification completion failed: {str(e)}")
+            logger.exception("Manual verification completion failed")
             return VerificationResult(
                 success=False,
                 status=VerificationStatus.FAILED,
-                error_message=f"Manual verification completion error: {str(e)}"
+                error_message=f"Manual verification completion error: {e!s}"
             )
 
 
@@ -820,7 +812,7 @@ class VerificationService:
                         success=True,
                         status=VerificationStatus.PENDING,
                         data={'method': verification_type.value, 'note': 'verification initiated'},
-                        expires_at=datetime.utcnow() + timedelta(hours=24)
+                        expires_at=utc_now_naive() + timedelta(hours=24)
                     )
             else:
                 result = asyncio.run(handler.verify(user, **kwargs))
@@ -831,7 +823,7 @@ class VerificationService:
                 verification_type=verification_type.value,
                 status=result.status.value,
                 verification_data=result.data,
-                verified_at=datetime.utcnow() if result.status == VerificationStatus.VERIFIED else None,
+                verified_at=utc_now_naive() if result.status == VerificationStatus.VERIFIED else None,
                 expires_at=result.expires_at,
                 failure_reason=result.error_message if not result.success else None,
                 attempts=1
@@ -853,9 +845,9 @@ class VerificationService:
 
             return verification
 
-        except Exception as e:
+        except Exception:
             session.rollback()
-            logger.error(f"Error starting verification: {str(e)}")
+            logger.exception("Error starting verification")
             raise
 
     def complete_verification(
@@ -900,9 +892,9 @@ class VerificationService:
             # Update verification record
             verification.status = result.status.value
             verification.verification_data = result.data
-            verification.verified_at = datetime.utcnow() if result.status == VerificationStatus.VERIFIED else None
+            verification.verified_at = utc_now_naive() if result.status == VerificationStatus.VERIFIED else None
             verification.failure_reason = result.error_message if not result.success else None
-            verification.updated_at = datetime.utcnow()
+            verification.updated_at = utc_now_naive()
 
             if result.success and result.data:
                 admin_id_val = result.data.get('admin_id')
@@ -925,16 +917,16 @@ class VerificationService:
 
             return result
 
-        except Exception as e:
+        except Exception:
             session.rollback()
-            logger.error(f"Error completing verification: {str(e)}")
+            logger.exception("Error completing verification")
             raise
 
     def get_user_verifications(
         self,
         user_id: str,
         session: Session
-    ) -> List[UserVerification]:
+    ) -> list[UserVerification]:
         """Get all verifications for a user."""
         return session.query(UserVerification).filter(
             UserVerification.user_id == user_id
@@ -945,7 +937,7 @@ class VerificationService:
         user_id: str,
         verification_type: VerificationType,
         session: Session
-    ) -> Optional[UserVerification]:
+    ) -> UserVerification | None:
         """Check the current verification status for a user and type."""
         return session.query(UserVerification).filter(
             and_(
@@ -966,16 +958,13 @@ class VerificationService:
         if not verification or verification.status != VerificationStatus.VERIFIED.value:
             return False
 
-        if verification.expires_at and verification.expires_at < datetime.utcnow():
-            return False
-
-        return True
+        return not (verification.expires_at and verification.expires_at < utc_now_naive())
 
     def get_verification_badge_info(
         self,
         user_id: str,
         session: Session
-    ) -> Dict[str, bool]:
+    ) -> dict[str, bool]:
         """Get verification badge information for a user."""
         badges = {}
 

@@ -1,42 +1,45 @@
 import re
 import uuid as _uuid_module
+from datetime import UTC, datetime, timedelta
 from typing import TypedDict
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from pydantic import BaseModel
-from sqlalchemy.orm import Session
-from sqlalchemy import func, cast
-from sqlalchemy.types import Date
 from uuid import UUID
-from datetime import datetime, timezone, timedelta
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy import cast, func
+from sqlalchemy.orm import Session
+from sqlalchemy.types import Date
+
+from app.api.deps import get_admin_clerk_ids, get_current_admin_user, get_current_user
+from app.config import settings
 from app.database import get_db
-from app.models.report import Report
-from app.models.user import User
-from app.models.organization import Organization
-from app.models.match import Match
-from app.models.message import Message
-from app.models.resource import Resource
-from app.models.event import Event
-from app.models.resource import UserSavedResource
-from app.models.event import UserEventRSVP
 from app.models.admin_audit import AdminAuditLog
 from app.models.analytics import (
     AnalyticsEvent,
-    UserMetrics,
-    FeatureMetrics,
     ConversionFunnel,
-    RetentionMetrics,
+    FeatureMetrics,
     PerformanceMetrics,
+    RetentionMetrics,
+    UserMetrics,
 )
-from app.schemas.report import ReportReview, ReportListItem
-from app.schemas.user import UserResponse, AdminUserUpdate
-from app.schemas.organization import OrganizationResponse, OrganizationUpdate, AdminOrganizationCreate
-from app.schemas.resource import ResourceResponse, ResourceUpdate, ResourceCreate
-from app.schemas.event import EventResponse, EventUpdate, EventCreate
-from app.api.deps import get_current_user, get_current_admin_user, get_admin_clerk_ids
-from app.config import settings
+from app.models.event import Event, UserEventRSVP
+from app.models.match import Match
+from app.models.message import Message
+from app.models.organization import Organization
+from app.models.report import Report
+from app.models.resource import Resource, UserSavedResource
+from app.models.user import User
+from app.schemas.event import EventCreate, EventResponse, EventUpdate
+from app.schemas.organization import (
+    AdminOrganizationCreate,
+    OrganizationResponse,
+    OrganizationUpdate,
+)
+from app.schemas.report import ReportListItem, ReportReview
+from app.schemas.resource import ResourceCreate, ResourceResponse, ResourceUpdate
+from app.schemas.user import AdminUserUpdate, UserResponse
 from app.services.email import send_profile_status_notification
-from app.services.feature_flags import get_all_flags, set_flag, FLAG_LABELS
+from app.services.feature_flags import FLAG_LABELS, get_all_flags, set_flag
 
 router = APIRouter()
 
@@ -103,7 +106,7 @@ def admin_stats(
     organizations_total = db.query(func.count(Organization.id)).scalar() or 0
     matches_total = db.query(func.count(Match.id)).scalar() or 0
     messages_total = db.query(func.count(Message.id)).scalar() or 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     seven_days_ago = now - timedelta(days=7)
     thirty_days_ago = now - timedelta(days=30)
     users_last_7_days = (
@@ -137,7 +140,7 @@ def admin_analytics(
     db: Session = Depends(get_db),
 ):
     """Analytics for admin: signups, matches, intros, messages over time; engagement counts."""
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    since = datetime.now(UTC) - timedelta(days=days)
 
     signups_by_day = (
         db.query(cast(User.created_at, Date).label("day"), func.count(User.id).label("count"))
@@ -275,7 +278,7 @@ def review_report(
     r.status = body.status
     r.resolution_notes = body.resolution_notes
     r.reviewed_by = admin.id
-    r.reviewed_at = datetime.now(timezone.utc)
+    r.reviewed_at = datetime.now(UTC)
     _log_admin_action(db, admin.id, "report_review", "report", report_id, {"status": body.status})
     db.commit()
     db.refresh(r)
@@ -516,7 +519,7 @@ def verify_organization(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
     org.is_verified = True
     org.verification_method = "manual"
-    org.verified_at = datetime.now(timezone.utc)
+    org.verified_at = datetime.now(UTC)
     _log_admin_action(db, admin.id, "org_verify", "organization", org_id)
     db.commit()
     db.refresh(org)
@@ -853,7 +856,7 @@ def get_user_metrics(
     db: Session = Depends(get_db),
 ):
     """Get daily user metrics for the specified period."""
-    since = datetime.now(timezone.utc).date() - timedelta(days=days)
+    since = datetime.now(UTC).date() - timedelta(days=days)
 
     metrics = (
         db.query(UserMetrics)
@@ -889,7 +892,7 @@ def get_feature_metrics(
     db: Session = Depends(get_db),
 ):
     """Get daily feature usage metrics for the specified period."""
-    since = datetime.now(timezone.utc).date() - timedelta(days=days)
+    since = datetime.now(UTC).date() - timedelta(days=days)
 
     metrics = (
         db.query(FeatureMetrics)
@@ -928,7 +931,7 @@ def get_conversion_funnel(
     db: Session = Depends(get_db),
 ):
     """Get conversion funnel metrics for the specified period."""
-    since = datetime.now(timezone.utc).date() - timedelta(days=days)
+    since = datetime.now(UTC).date() - timedelta(days=days)
 
     metrics = (
         db.query(ConversionFunnel)
@@ -967,7 +970,7 @@ def get_performance_metrics(
     db: Session = Depends(get_db),
 ):
     """Get API performance metrics for the specified period."""
-    since = datetime.now(timezone.utc).date() - timedelta(days=days)
+    since = datetime.now(UTC).date() - timedelta(days=days)
 
     metrics = (
         db.query(PerformanceMetrics)
@@ -1004,7 +1007,7 @@ def get_retention_metrics(
     db: Session = Depends(get_db),
 ):
     """Get user retention cohort analysis for the specified period."""
-    since = datetime.now(timezone.utc).date().replace(day=1) - timedelta(days=cohort_months * 31)
+    since = datetime.now(UTC).date().replace(day=1) - timedelta(days=cohort_months * 31)
 
     metrics = (
         db.query(RetentionMetrics)
@@ -1045,7 +1048,7 @@ def get_analytics_events(
     db: Session = Depends(get_db),
 ):
     """Get analytics events for the specified period."""
-    since = datetime.now(timezone.utc).date() - timedelta(days=days)
+    since = datetime.now(UTC).date() - timedelta(days=days)
 
     query = db.query(AnalyticsEvent).filter(AnalyticsEvent.event_date >= since)
 

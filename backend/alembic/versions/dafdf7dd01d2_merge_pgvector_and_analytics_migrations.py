@@ -5,13 +5,12 @@ Revises: 8421711427b4, a7b8c9d0e1f2
 Create Date: 2026-03-23 03:24:57.621678
 
 """
-from typing import Sequence, Union
-
+from collections.abc import Sequence
 
 revision: str = 'dafdf7dd01d2'
-down_revision: Union[str, None] = ('8421711427b4', 'a7b8c9d0e1f2')
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = ('8421711427b4', 'a7b8c9d0e1f2')
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

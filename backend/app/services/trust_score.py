@@ -12,19 +12,25 @@ This module calculates trust scores (0-100) based on multiple factors:
 """
 
 import re
-from datetime import datetime
-from typing import Dict, Optional, Tuple
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import select, func, and_
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import (
-    User, UserTrustScore, UserVerification, Match, Report, VerificationType, VerificationStatus
+    Match,
+    Report,
+    User,
+    UserTrustScore,
+    UserVerification,
+    VerificationStatus,
+    VerificationType,
 )
 from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -95,7 +101,7 @@ class TrustScoreCalculator:
         self,
         user: User,
         session: Session
-    ) -> Tuple[int, TrustScoreFactors]:
+    ) -> tuple[int, TrustScoreFactors]:
         """
         Calculate comprehensive trust score for a user.
 
@@ -169,8 +175,8 @@ class TrustScoreCalculator:
             return overall_score, factors
 
         except Exception as e:
-            logger.error(
-                f"Error calculating trust score for user {user.id}: {str(e)}",
+            logger.exception(
+                f"Error calculating trust score for user {user.id}",
                 extra={"user_id": str(user.id), "error": str(e)}
             )
             return 0, TrustScoreFactors()
@@ -230,7 +236,7 @@ class TrustScoreCalculator:
 
     def _calculate_github_score(
         self,
-        github_url: Optional[str],
+        github_url: str | None,
         user: User,
         session: Session
     ) -> int:
@@ -270,28 +276,26 @@ class TrustScoreCalculator:
             created_at = github_data.get('created_at')
             if created_at:
                 try:
-                    account_age = datetime.now() - datetime.fromisoformat(
-                        created_at.replace('Z', '+00:00')
-                    )
+                    created = datetime.fromisoformat(created_at)
+                    account_age = datetime.now(created.tzinfo) - created
                     years = account_age.days / 365.25
                     score += min(20, int(years * 5))
-                except Exception:
-                    pass
+                except (TypeError, ValueError, OverflowError):
+                    logger.debug("Invalid GitHub timestamp", exc_info=True)
 
             updated_at = github_data.get('updated_at')
             if updated_at:
                 try:
-                    last_update = datetime.now() - datetime.fromisoformat(
-                        updated_at.replace('Z', '+00:00')
-                    )
+                    updated = datetime.fromisoformat(updated_at)
+                    last_update = datetime.now(updated.tzinfo) - updated
                     if last_update.days < 30:
                         score += 15
                     elif last_update.days < 90:
                         score += 10
                     elif last_update.days < 180:
                         score += 5
-                except Exception:
-                    pass
+                except (TypeError, ValueError, OverflowError):
+                    logger.debug("Invalid GitHub timestamp", exc_info=True)
 
             if github_data.get('hireable'):
                 score += 10
@@ -301,13 +305,13 @@ class TrustScoreCalculator:
 
             return min(100, score)
 
-        except Exception as e:
-            logger.error(f"Error calculating GitHub score: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating GitHub score")
             return 15 if github_url else 0
 
     def _calculate_linkedin_score(
         self,
-        linkedin_url: Optional[str],
+        linkedin_url: str | None,
         user: User,
         session: Session
     ) -> int:
@@ -347,8 +351,8 @@ class TrustScoreCalculator:
 
             return min(100, score)
 
-        except Exception as e:
-            logger.error(f"Error calculating LinkedIn score: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating LinkedIn score")
             return 15 if linkedin_url else 0
 
     def _calculate_portfolio_score(self, user: User, session: Session) -> int:
@@ -383,7 +387,7 @@ class TrustScoreCalculator:
         if not user.created_at:
             return 0
 
-        account_age = datetime.utcnow() - user.created_at
+        account_age = utc_now_naive() - user.created_at
         days_on_platform = account_age.days
 
         if days_on_platform < 7:
@@ -422,7 +426,7 @@ class TrustScoreCalculator:
             score += 10
 
         if user.updated_at:
-            days_since_update = (datetime.utcnow() - user.updated_at).days
+            days_since_update = (utc_now_naive() - user.updated_at).days
             if days_since_update < 7:
                 score += 30
             elif days_since_update < 30:
@@ -464,8 +468,8 @@ class TrustScoreCalculator:
 
             return accepted_count / total_count
 
-        except Exception as e:
-            logger.error(f"Error calculating intro acceptance rate: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating intro acceptance rate")
             return 0.0
 
     def _calculate_report_penalty(self, user: User, session: Session) -> int:
@@ -487,8 +491,8 @@ class TrustScoreCalculator:
             else:
                 return 75
 
-        except Exception as e:
-            logger.error(f"Error calculating report penalty: {str(e)}")
+        except Exception:
+            logger.exception("Error calculating report penalty")
             return 0
 
     def _get_verification_status(
@@ -496,7 +500,7 @@ class TrustScoreCalculator:
         user_id: str,
         verification_type: VerificationType,
         session: Session
-    ) -> Optional[VerificationStatus]:
+    ) -> VerificationStatus | None:
         """Get the current verification status for a user and type."""
         try:
             result = session.execute(
@@ -509,6 +513,7 @@ class TrustScoreCalculator:
             )
             return result.scalar()
         except Exception:
+            logger.exception("Failed to retrieve verification status")
             return None
 
     def _get_verification_data(
@@ -516,7 +521,7 @@ class TrustScoreCalculator:
         user_id: str,
         verification_type: VerificationType,
         session: Session
-    ) -> Optional[Dict]:
+    ) -> dict | None:
         """Get verification data for a user and type."""
         try:
             result = session.execute(
@@ -530,6 +535,7 @@ class TrustScoreCalculator:
             )
             return result.scalar()
         except Exception:
+            logger.exception("Failed to retrieve verification data")
             return None
 
     def save_trust_score(
@@ -554,7 +560,7 @@ class TrustScoreCalculator:
                 'engagement_score': factors.engagement_score,
                 'intro_acceptance_rate': factors.intro_acceptance_rate,
                 'report_penalty': factors.report_penalty,
-                'calculation_timestamp': datetime.utcnow().isoformat()
+                'calculation_timestamp': utc_now_naive().isoformat()
             }
 
             if trust_score_record:
@@ -568,8 +574,8 @@ class TrustScoreCalculator:
                 trust_score_record.intro_acceptance_rate = factors.intro_acceptance_rate
                 trust_score_record.report_penalty = factors.report_penalty
                 trust_score_record.score_factors = factor_breakdown
-                trust_score_record.last_calculated = datetime.utcnow()
-                trust_score_record.updated_at = datetime.utcnow()
+                trust_score_record.last_calculated = utc_now_naive()
+                trust_score_record.updated_at = utc_now_naive()
             else:
                 trust_score_record = UserTrustScore(
                     user_id=user.id,
@@ -583,7 +589,7 @@ class TrustScoreCalculator:
                     intro_acceptance_rate=factors.intro_acceptance_rate,
                     report_penalty=factors.report_penalty,
                     score_factors=factor_breakdown,
-                    last_calculated=datetime.utcnow(),
+                    last_calculated=utc_now_naive(),
                     calculation_version="1.0"
                 )
                 session.add(trust_score_record)
@@ -593,9 +599,9 @@ class TrustScoreCalculator:
 
             return trust_score_record
 
-        except Exception as e:
+        except Exception:
             session.rollback()
-            logger.error(f"Error saving trust score: {str(e)}")
+            logger.exception("Error saving trust score")
             raise
 
 
@@ -618,22 +624,22 @@ def recalculate_all_trust_scores():
                     user, session
                 )
                 calculator.save_trust_score(user, overall_score, factors, session)
-            except Exception as e:
-                logger.error(
-                    f"Error recalculating trust score for user {user.id}: {str(e)}"
+            except Exception:
+                logger.exception(
+                    f"Error recalculating trust score for user {user.id}"
                 )
                 continue
 
         logger.info("Completed trust score recalculation for all users")
 
-    except Exception as e:
-        logger.error(f"Error in trust score recalculation job: {str(e)}")
+    except Exception:
+        logger.exception("Error in trust score recalculation job")
         raise
     finally:
         session.close()
 
 
-def recalculate_user_trust_score(user_id: str) -> Optional[UserTrustScore]:
+def recalculate_user_trust_score(user_id: str) -> UserTrustScore | None:
     """Recalculate trust score for a specific user."""
     calculator = TrustScoreCalculator()
     session = SessionLocal()
@@ -653,8 +659,8 @@ def recalculate_user_trust_score(user_id: str) -> Optional[UserTrustScore]:
             user, overall_score, factors, session
         )
 
-    except Exception as e:
-        logger.error(f"Error recalculating trust score for user {user_id}: {str(e)}")
+    except Exception:
+        logger.exception(f"Error recalculating trust score for user {user_id}")
         return None
     finally:
         session.close()

@@ -5,8 +5,11 @@ Enhanced logging configuration with PII scrubbing and structured JSON output.
 import logging
 import re
 import sys
-from typing import Any, Dict, List, Pattern, Optional
+from re import Pattern
+from typing import Any, ClassVar
+
 from pythonjsonlogger import jsonlogger
+
 from app.config import settings
 
 
@@ -25,7 +28,7 @@ class PIIFilter(logging.Filter):
     API_KEY_PATTERN = re.compile(r'\b[A-Za-z0-9_-]{32,}\b')
 
     # Sensitive field names in JSON/form data
-    SENSITIVE_FIELDS = {
+    SENSITIVE_FIELDS: ClassVar[set[str]] = {
         'password', 'passwd', 'secret', 'token', 'key', 'authorization',
         'email', 'phone', 'ssn', 'social_security_number', 'credit_card',
         'card_number', 'cvv', 'cvc', 'pin', 'birth_date', 'dob'
@@ -33,7 +36,7 @@ class PIIFilter(logging.Filter):
 
     def __init__(self):
         super().__init__()
-        self.patterns: List[tuple[Pattern, str]] = [
+        self.patterns: list[tuple[Pattern, str]] = [
             (self.EMAIL_PATTERN, '[EMAIL_REDACTED]'),
             (self.PHONE_PATTERN, '[PHONE_REDACTED]'),
             (self.SSN_PATTERN, '[SSN_REDACTED]'),
@@ -70,7 +73,7 @@ class PIIFilter(logging.Filter):
                         # Skip non-string attributes or those that can't be processed
                         continue
 
-        except Exception as e:
+        except (AttributeError, TypeError, ValueError, RuntimeError) as e:
             # If PII scrubbing fails, log the error but don't drop the record
             # This ensures logging continues to work even if scrubbing has bugs
             print(f"Error in PII filter: {e}", file=sys.stderr)
@@ -88,7 +91,7 @@ class PIIFilter(logging.Filter):
 
         return scrubbed
 
-    def _scrub_dict(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    def _scrub_dict(self, data: dict[str, Any]) -> dict[str, Any]:
         """Scrub PII from dictionary data (like JSON logs)."""
         if not isinstance(data, dict):
             return data
@@ -119,7 +122,7 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
     JSON formatter with consistent structure for log aggregation.
     """
 
-    def add_fields(self, log_record: Dict[str, Any], record: logging.LogRecord, message_dict: Dict[str, Any]) -> None:
+    def add_fields(self, log_record: dict[str, Any], record: logging.LogRecord, message_dict: dict[str, Any]) -> None:
         """Add standard fields to every log record."""
         super().add_fields(log_record, record, message_dict)
 
@@ -217,7 +220,7 @@ def setup_logging():
     })
 
 
-def get_logger_with_request_id(name: str, request_id: Optional[str] = None) -> logging.Logger:
+def get_logger_with_request_id(name: str, request_id: str | None = None) -> logging.Logger:
     """
     Get a logger with request ID context.
 
@@ -249,9 +252,9 @@ def log_request_metrics(
     path: str,
     status_code: int,
     duration_ms: float,
-    request_id: Optional[str] = None,
+    request_id: str | None = None,
     user_id: str | None = None,
-    error: Optional[str] = None
+    error: str | None = None
 ):
     """
     Log request metrics in a structured format.

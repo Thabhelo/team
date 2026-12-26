@@ -1,27 +1,31 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
-from typing import List, Optional
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_optional_current_user
 from app.database import get_db
 from app.models.organization import Organization, OrganizationMember
-from app.schemas.organization import OrganizationCreate, OrganizationUpdate, OrganizationResponse
-from app.api.deps import get_current_user, get_optional_current_user
 from app.models.user import User
+from app.schemas.organization import (
+    OrganizationCreate,
+    OrganizationResponse,
+    OrganizationUpdate,
+)
 
 router = APIRouter()
 
 
-@router.get("", response_model=List[OrganizationResponse])
+@router.get("", response_model=list[OrganizationResponse])
 async def list_organizations(
     q: str = Query(None, description="Search query for name or description"),
-    org_type: Optional[str] = Query(None, description="Filter by organization type"),
+    org_type: str | None = Query(None, description="Filter by organization type"),
     verified_only: bool = Query(False, description="Show only verified organizations"),
-    location: Optional[str] = Query(None, description="Filter by location"),
+    location: str | None = Query(None, description="Filter by location"),
     sort_by: str = Query("recent", description="Sort by: recent, verified"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User | None = Depends(get_optional_current_user)
 ):
     """List organizations with search and filters - public endpoint"""
     from sqlalchemy import or_
@@ -64,7 +68,7 @@ async def list_organizations(
 async def get_organization(
     org_id_or_slug: str,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User | None = Depends(get_optional_current_user)
 ):
     """Get organization by ID or slug - public endpoint"""
     # Try to match by UUID first, then by slug

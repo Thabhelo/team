@@ -1,9 +1,11 @@
+import logging
+
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
+
 from app.config import settings
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +99,7 @@ async def check_database_connection():
         if callable(invalid_attr):
             try:
                 invalid_value = invalid_attr()
-            except Exception:
+            except (AttributeError, TypeError, RuntimeError):
                 invalid_value = "unknown"
         elif invalid_attr is not None:
             invalid_value = invalid_attr
@@ -113,7 +115,7 @@ async def check_database_connection():
         return True, pool_info
 
     except Exception as e:
-        logger.error(f"Database health check failed: {str(e)}")
+        logger.exception("Database health check failed")
         return False, {"error": str(e)}
 
 
@@ -125,7 +127,7 @@ def get_database_stats():
     if callable(invalid_attr):
         try:
             invalid_value = invalid_attr()
-        except Exception:
+        except (AttributeError, TypeError, RuntimeError):
             invalid_value = "unknown"
     elif invalid_attr is not None:
         invalid_value = invalid_attr

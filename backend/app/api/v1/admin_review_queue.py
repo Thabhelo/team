@@ -10,34 +10,42 @@ and moderation actions. Provides tools for admins to:
 - Monitor queue metrics and admin activity
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
-from sqlalchemy import desc, asc
-from typing import Optional
-from datetime import datetime, timedelta
 import uuid
+from datetime import timedelta
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import asc, desc
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_admin_user
 from app.database import get_db
 from app.models import (
-    User, AdminReviewQueue, UserVerification, Report, AdminAuditLog,
-    ReviewReason, ReviewStatus, VerificationStatus
+    AdminAuditLog,
+    AdminReviewQueue,
+    Report,
+    ReviewReason,
+    ReviewStatus,
+    User,
+    UserVerification,
+    VerificationStatus,
 )
-from app.api.deps import get_current_admin_user
 from app.schemas.admin import (
-    AdminReviewQueueResponse,
+    AdminDashboardStats,
     AdminReviewQueueListResponse,
+    AdminReviewQueueResponse,
+    BulkReviewActionRequest,
+    BulkReviewActionResponse,
     ReviewActionRequest,
     ReviewActionResponse,
-    AdminDashboardStats,
-    BulkReviewActionRequest,
-    BulkReviewActionResponse
 )
 from app.services.matching_filters import matching_quality_filter
-from app.services.verification import verification_service
-from app.services.trust_score import recalculate_user_trust_score
 from app.services.quality_metrics import update_user_quality_metrics
+from app.services.trust_score import recalculate_user_trust_score
+from app.services.verification import verification_service
 from app.utils.email import send_admin_action_notification
 from app.utils.logging import get_logger
+from app.utils.time import utc_now_naive
 
 logger = get_logger(__name__)
 
@@ -46,10 +54,10 @@ router = APIRouter()
 
 @router.get("/queue", response_model=AdminReviewQueueListResponse)
 async def get_review_queue(
-    status_filter: Optional[ReviewStatus] = Query(None, description="Filter by review status"),
-    reason_filter: Optional[ReviewReason] = Query(None, description="Filter by review reason"),
-    priority_filter: Optional[int] = Query(None, description="Filter by priority (1-5)"),
-    assigned_to_me: Optional[bool] = Query(False, description="Show only items assigned to current admin"),
+    status_filter: Annotated[ReviewStatus | None, Query(description="Filter by review status")] = None,
+    reason_filter: Annotated[ReviewReason | None, Query(description="Filter by review reason")] = None,
+    priority_filter: int | None = Query(None, description="Filter by priority (1-5)"),
+    assigned_to_me: bool | None = Query(False, description="Show only items assigned to current admin"),
     sort_by: str = Query("created_at", description="Sort field"),
     sort_order: str = Query("desc", description="Sort order (asc/desc)"),
     skip: int = Query(0, ge=0),
@@ -136,8 +144,8 @@ async def get_review_queue(
             total_pages=(total_count + limit - 1) // limit
         )
 
-    except Exception as e:
-        logger.error(f"Error getting review queue: {str(e)}")
+    except Exception:
+        logger.exception("Error getting review queue")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving review queue"
@@ -263,9 +271,9 @@ async def assign_review_item(
 
     # Assign to current admin
     item.assigned_admin_id = current_admin.id
-    item.assigned_at = datetime.utcnow()
+    item.assigned_at = utc_now_naive()
     item.status = ReviewStatus.IN_PROGRESS.value
-    item.updated_at = datetime.utcnow()
+    item.updated_at = utc_now_naive()
 
     # Create audit log
     audit_log = AdminAuditLog(
@@ -322,12 +330,15 @@ async def take_review_action(
         )
 
     # Verify admin can take action on this item
-    if item.assigned_admin_id and item.assigned_admin_id != current_admin.id:
-        if not current_admin.is_admin:  # Allow super admins to take any action
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="This item is assigned to another admin"
-            )
+    if (
+        item.assigned_admin_id
+        and item.assigned_admin_id != current_admin.id
+        and not current_admin.is_admin
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This item is assigned to another admin"
+        )
 
     user = db.query(User).filter(User.id == item.user_id).first()
     if not user:
@@ -369,21 +380,21 @@ async def take_review_action(
 
         elif action_request.action == "escalate":
             item.status = ReviewStatus.ESCALATED.value
-            item.escalated_at = datetime.utcnow()
+            item.escalated_at = utc_now_naive()
             item.escalation_reason = action_request.admin_notes
             item.priority = max(1, item.priority - 1)  # Increase priority
             actions_taken.append("escalated_to_senior_admin")
 
         elif action_request.action == "ban":
             user.is_banned = True
-            user.updated_at = datetime.utcnow()
+            user.updated_at = utc_now_naive()
             item.status = ReviewStatus.APPROVED.value  # Action completed
             actions_taken.append("user_banned")
 
         elif action_request.action == "suspend":
             # Temporary suspension - could be implemented with a suspension_until field
             user.is_active = False
-            user.updated_at = datetime.utcnow()
+            user.updated_at = utc_now_naive()
             item.status = ReviewStatus.APPROVED.value
             actions_taken.append("user_suspended")
 
@@ -396,7 +407,7 @@ async def take_review_action(
 
             for verification in existing_verifications:
                 verification.status = VerificationStatus.EXPIRED.value
-                verification.updated_at = datetime.utcnow()
+                verification.updated_at = utc_now_naive()
 
             item.status = ReviewStatus.APPROVED.value
             actions_taken.append("reverification_required")
@@ -418,14 +429,14 @@ async def take_review_action(
         item.admin_notes = action_request.admin_notes
         item.decision_reason = action_request.decision_reason
         item.actions_taken = actions_taken
-        item.resolved_at = datetime.utcnow()
+        item.resolved_at = utc_now_naive()
         item.resolution_notes = f"Action: {action_request.action}. {action_request.admin_notes}"
-        item.updated_at = datetime.utcnow()
+        item.updated_at = utc_now_naive()
 
         # Ensure item is assigned to current admin
         if not item.assigned_admin_id:
             item.assigned_admin_id = current_admin.id
-            item.assigned_at = datetime.utcnow()
+            item.assigned_at = utc_now_naive()
 
         # Create comprehensive audit log
         audit_log = AdminAuditLog(
@@ -457,8 +468,8 @@ async def take_review_action(
                     action_request.action,
                     action_request.admin_notes or action_request.decision_reason
                 )
-            except Exception as e:
-                logger.error(f"Error sending user notification: {str(e)}")
+            except Exception:
+                logger.exception("Error sending user notification")
 
         logger.info(
             f"Admin {current_admin.id} took action '{action_request.action}' on review {review_id}",
@@ -474,7 +485,7 @@ async def take_review_action(
         db.rollback()
         success = False
         error_message = str(e)
-        logger.error(f"Error taking review action: {str(e)}")
+        logger.exception("Error taking review action")
 
     return ReviewActionResponse(
         success=success,
@@ -532,6 +543,7 @@ async def bulk_review_action(
                 error_count += 1
 
         except Exception as e:
+            logger.exception("Review action failed for item %s", review_id)
             error_count += 1
             results.append({
                 "review_id": review_id,
@@ -588,7 +600,7 @@ async def get_admin_dashboard_stats(
             reason_stats[reason.value] = count
 
         # Recent activity (last 24 hours)
-        yesterday = datetime.utcnow() - timedelta(hours=24)
+        yesterday = utc_now_naive() - timedelta(hours=24)
         recent_actions = db.query(AdminAuditLog).filter(
             AdminAuditLog.created_at >= yesterday
         ).count()
@@ -604,7 +616,7 @@ async def get_admin_dashboard_stats(
         total_reports_open = db.query(Report).filter(Report.status == "open").count()
 
         # Average resolution time (last 30 days)
-        thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+        thirty_days_ago = utc_now_naive() - timedelta(days=30)
         resolved_items = db.query(AdminReviewQueue).filter(
             AdminReviewQueue.resolved_at >= thirty_days_ago,
             AdminReviewQueue.resolved_at.isnot(None),
@@ -638,11 +650,11 @@ async def get_admin_dashboard_stats(
                 "total_inactive_users": total_inactive_users,
                 "total_open_reports": total_reports_open
             },
-            generated_at=datetime.utcnow()
+            generated_at=utc_now_naive()
         )
 
-    except Exception as e:
-        logger.error(f"Error generating admin dashboard stats: {str(e)}")
+    except Exception:
+        logger.exception("Error generating admin dashboard stats")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error generating dashboard statistics"
@@ -733,5 +745,5 @@ async def admin_user_quality_check(
             "created_at": entry.created_at
         } for entry in audit_entries],
         "checked_by": current_admin.name,
-        "checked_at": datetime.utcnow()
+        "checked_at": utc_now_naive()
     }

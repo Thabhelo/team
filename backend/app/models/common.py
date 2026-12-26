@@ -1,7 +1,8 @@
 """Common database types for SQLAlchemy models."""
 
 import uuid
-from sqlalchemy import TypeDecorator, CHAR
+
+from sqlalchemy import CHAR, TypeDecorator
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQL_UUID
 
 

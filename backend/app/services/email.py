@@ -1,12 +1,10 @@
 import logging
-from typing import Optional, Tuple
 
 import httpx
 
 from app.config import settings
 from app.models.user import User
 from app.services.feature_flags import get_flag
-
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +23,7 @@ def _should_send_notification(recipient: User, notification_key: str) -> bool:
     return bool(recipient.alert_on_new_matches)
 
 
-def _unsubscribe_footer(frontend_url: str) -> Tuple[str, str]:
+def _unsubscribe_footer(frontend_url: str) -> tuple[str, str]:
     """Return (plain_text_footer, html_footer) with unsubscribe link."""
     url = f"{frontend_url}/profile#preferences"
     plain = (
@@ -46,7 +44,7 @@ async def send_email(
     to_email: str,
     subject: str,
     html_body: str,
-    text_body: Optional[str] = None,
+    text_body: str | None = None,
 ) -> None:
     """
     Send a transactional email via Resend.
@@ -83,8 +81,8 @@ async def send_email(
                 response.status_code,
                 response.text,
             )
-    except Exception as exc:
-        logger.exception("Error while sending email via Resend: %s", exc)
+    except Exception:
+        logger.exception("Error while sending email via Resend")
 
 
 async def send_welcome_email(user: User) -> None:

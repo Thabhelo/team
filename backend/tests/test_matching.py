@@ -1,8 +1,9 @@
 """Unit tests for rules-based matching service."""
 
 import pytest
+
 from app.models.user import User
-from app.services.matching import score_match, MIN_MATCH_SCORE
+from app.services.matching import MIN_MATCH_SCORE, score_match
 
 
 def _user(**kwargs):
