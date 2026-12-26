@@ -204,3 +204,46 @@ jobs:
         # HIGH vulns in eslint-config-next and jest-environment-jsdom are dev/build tooling
         # only and are not present in the production runtime.
         run: npm audit --audit-level=critical
+
+  resolve:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 138 && github.head_ref == 'ci/upgrade-actions-node24'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Resolve public frontend package metadata without running package scripts
+        working-directory: ./frontend
+        run: |
+          cp package-lock.json "$RUNNER_TEMP/old.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const pkg = {"name":"cofounder-matching-frontend","version":"1.0.0","private":true,"engines":{"node":">=22.19.0"},"scripts":{"dev":"next dev","build":"next build","start":"next start","lint":"eslint .","typecheck":"tsc --noEmit","test":"jest","test:watch":"jest --watch","test:coverage":"jest --coverage","test:e2e":"playwright test"},"dependencies":{"@base-ui/react":"^1.3.0","@clerk/nextjs":"^6.39.3","@hookform/resolvers":"^5.2.2","@tanstack/react-query":"^5.95.0","class-variance-authority":"^0.7.1","clsx":"^2.1.1","country-state-city":"^3.2.1","date-fns":"^4.1.0","framer-motion":"^12.38.0","lucide-react":"^0.577.0","next":"^16.5.3","react":"~19.2.3","react-dom":"~19.2.3","react-hook-form":"^7.49.3","react-select":"^5.10.2","shadcn":"^4.1.1","tailwind-merge":"^3.5.0","tw-animate-css":"^1.4.0","zod":"^4.3.6"},"devDependencies":{"@playwright/test":"^1.58.2","@tailwindcss/postcss":"^4.2.1","@testing-library/jest-dom":"^6.2.0","@testing-library/react":"^16.3.2","@testing-library/user-event":"^14.5.2","@types/jest":"^29.5.11","@types/node":"^20.11.5","@types/react":"^19.2.0","@types/react-dom":"^19.2.0","eslint":"^9.39.0","eslint-config-next":"^16.5.3","jest":"^29.7.0","jest-environment-jsdom":"^29.7.0","postcss":"^8.5.23","tailwindcss":"^4.2.1","typescript":"^5.3.3"},"overrides":{"picomatch":">=2.3.2","yaml":">=1.10.3","postcss":"$postcss"}}
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n')
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const original = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/old.json')).packages
+          const updated = JSON.parse(fs.readFileSync('package-lock.json')).packages
+          const audit = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/audit.json'))
+          if (audit.error || !audit.audit?.vulnerabilities) throw new Error('Audit report unavailable')
+          for (const [name, issue] of Object.entries(audit.audit.vulnerabilities)) {
+            console.log('Remaining',name,issue.severity,issue.range,JSON.stringify(issue.fixAvailable))
+          }
+          for (const [path, pkg] of Object.entries(updated)) {
+            if (!path || JSON.stringify(original[path]) === JSON.stringify(pkg)) continue
+            if (!path.startsWith('node_modules/') || !pkg.resolved?.startsWith('https://registry.npmjs.org/') || !pkg.integrity) throw new Error('Unexpected lockfile source')
+            console.log('Lock entry', JSON.stringify([path,pkg]))
+          }
+          for (const path in original) if (!(path in updated)) console.log('Dropped package',JSON.stringify(path))
+          console.log('Total packages', Object.keys(updated).length)
+          NODE
