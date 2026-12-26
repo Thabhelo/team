@@ -12,6 +12,7 @@ from app.services.matching_filters import (
     FilterResultType,
     MatchingQualityFilter,
 )
+from app.services.trust_score import TrustScoreCalculator
 from app.services.verification import (
     EmailVerificationHandler,
     VerificationResult,
@@ -95,3 +96,67 @@ def test_excluded_users_stay_blocked(db, applicant, active, banned, reason):
     assert not result.allowed
     assert result.result_type == FilterResultType.BLOCKED
     assert result.reason == reason
+
+
+async def test_public_github_profile_does_not_prove_ownership(
+    db, applicant, monkeypatch
+):
+    applicant.github_url = "https://github.com/example"
+    kind = VerificationType.GITHUB
+    handler = verification_service.handlers[kind]
+    profile = {"name": "Example", "public_repos": 12, "followers": 20}
+    monkeypatch.setattr(
+        handler, "_fetch_github_profile", AsyncMock(return_value=profile)
+    )
+    monkeypatch.setattr(handler, "github_token", None)
+
+    response = await start_verification(kind, applicant, db)
+
+    assert response.status == VerificationStatus.PENDING.value
+    assert response.verified_at is None
+    assert not verification_service.is_user_verified(str(applicant.id), kind, db)
+    assert (
+        TrustScoreCalculator()._calculate_github_score(
+            applicant.github_url, applicant, db
+        )
+        == 25
+    )
+
+
+async def test_recognized_email_suffix_does_not_prove_ownership(db, applicant):
+    applicant.email = "applicant@example.edu"
+    kind = VerificationType.DOMAIN
+
+    response = await start_verification(kind, applicant, db)
+
+    assert response.status == VerificationStatus.PENDING.value
+    assert response.verified_at is None
+    assert not verification_service.is_user_verified(str(applicant.id), kind, db)
+    assert (
+        TrustScoreCalculator()._calculate_email_domain_score(
+            applicant.email, applicant, db
+        )
+        == 75
+    )
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_verified_github_activity_uses_both_profile_formats(db, applicant, nested):
+    applicant.github_url = "https://github.com/example"
+    profile = {"public_repos": 12, "followers": 20}
+    db.add(
+        UserVerification(
+            user_id=applicant.id,
+            verification_type=VerificationType.GITHUB.value,
+            status=VerificationStatus.VERIFIED.value,
+            verification_data={"profile_data": profile} if nested else profile,
+        )
+    )
+    db.flush()
+
+    assert (
+        TrustScoreCalculator()._calculate_github_score(
+            applicant.github_url, applicant, db
+        )
+        == 44
+    )

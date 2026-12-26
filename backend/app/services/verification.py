@@ -225,16 +225,15 @@ class DomainVerificationHandler(BaseVerificationHandler):
                     error_message=f"Domain {domain} is not in our trusted domain list"
                 )
 
-            # For domain verification, we also require email verification
-            email_verification_required = True
+            # A recognized suffix alone cannot establish ownership of this address.
 
             verification_data = {
                 'domain': domain,
                 'domain_type': domain_type,
                 'email': user.email,
-                'verified_at': utc_now_naive().isoformat(),
+                'submitted_at': utc_now_naive().isoformat(),
                 'method': 'domain_classification',
-                'email_verification_required': email_verification_required
+                'email_verification_required': True
             }
 
             # Set expiration based on domain type
@@ -244,7 +243,7 @@ class DomainVerificationHandler(BaseVerificationHandler):
                 expires_at = utc_now_naive() + timedelta(days=180)  # 6 months
 
             logger.info(
-                f"Domain verification successful for user {user.id}: {domain} ({domain_type})",
+                f"Domain submitted for verification for user {user.id}: {domain} ({domain_type})",
                 extra={
                     "user_id": str(user.id),
                     "domain": domain,
@@ -254,7 +253,7 @@ class DomainVerificationHandler(BaseVerificationHandler):
 
             return VerificationResult(
                 success=True,
-                status=VerificationStatus.VERIFIED,
+                status=VerificationStatus.PENDING,
                 data=verification_data,
                 expires_at=expires_at
             )
@@ -331,20 +330,21 @@ class GitHubVerificationHandler(BaseVerificationHandler):
                     error_message=validation_result['reason']
                 )
 
-            # Enrich data with additional metrics
+            # A public profile describes activity, not ownership of the account.
             enriched_data = await self._enrich_github_data(username, github_data)
 
             verification_data = {
                 'username': username,
                 'profile_url': f"https://github.com/{username}",
-                'verified_at': utc_now_naive().isoformat(),
+                'submitted_at': utc_now_naive().isoformat(),
+                'ownership_verification_required': True,
                 'method': 'github_api',
                 'profile_data': enriched_data,
                 'validation_score': validation_result['score']
             }
 
             logger.info(
-                f"GitHub verification successful for user {user.id}: @{username}",
+                f"GitHub profile submitted for verification for user {user.id}: @{username}",
                 extra={
                     "user_id": str(user.id),
                     "github_username": username,
@@ -354,7 +354,7 @@ class GitHubVerificationHandler(BaseVerificationHandler):
 
             return VerificationResult(
                 success=True,
-                status=VerificationStatus.VERIFIED,
+                status=VerificationStatus.PENDING,
                 data=verification_data,
                 expires_at=utc_now_naive() + timedelta(days=90)  # Re-verify quarterly
             )

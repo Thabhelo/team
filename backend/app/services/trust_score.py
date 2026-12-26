@@ -263,6 +263,10 @@ class TrustScoreCalculator:
             if not github_data:
                 return 25
 
+            # Existing verified records may predate the nested profile schema.
+            profile_data = github_data.get("profile_data")
+            if isinstance(profile_data, dict):
+                github_data = profile_data
             score = 0
 
             public_repos = github_data.get('public_repos', 0)
