@@ -46,6 +46,8 @@ class FilterResultType(str, Enum):
 
 class FilterReason(str, Enum):
     """Reasons for filtering decisions."""
+    INACTIVE = "inactive"
+    BANNED = "banned"
     INSUFFICIENT_PROFILE = "insufficient_profile_completeness"
     LOW_TRUST_SCORE = "low_trust_score"
     SUSPICIOUS_ACTIVITY = "suspicious_activity"
@@ -121,7 +123,7 @@ class MatchingQualityFilter:
                 return FilterResult(
                     allowed=False,
                     result_type=FilterResultType.BLOCKED,
-                    reason=FilterReason.BANNED,
+                    reason=FilterReason.INACTIVE,
                     message="Account is inactive"
                 )
 

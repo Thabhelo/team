@@ -14,7 +14,7 @@ Each verification method has its own handler and validation logic.
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import and_
@@ -50,6 +50,15 @@ class VerificationResult:
     expires_at: datetime | None = None
 
 
+def _has_expired(expires_at: datetime | None) -> bool:
+    if expires_at is None:
+        return False
+    # PostgreSQL returns aware TIMESTAMPTZ values. Handlers also use naive UTC.
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return expires_at < datetime.now(UTC)
+
+
 class BaseVerificationHandler:
     """Base class for verification handlers."""
 
@@ -66,7 +75,7 @@ class BaseVerificationHandler:
         if verification.status != VerificationStatus.VERIFIED:
             return False
 
-        return not (verification.expires_at and verification.expires_at < utc_now_naive())
+        return not _has_expired(verification.expires_at)
 
 
 class EmailVerificationHandler(BaseVerificationHandler):
@@ -94,30 +103,13 @@ class EmailVerificationHandler(BaseVerificationHandler):
                 'created_at': utc_now_naive()
             }
 
-            # Send verification email
-            verification_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
-
-            # For now, we'll simulate email sending
-            # In production, you'd integrate with SendGrid, SES, etc.
-            logger.info(
-                f"Email verification sent to {user.email}",
-                extra={
-                    "user_id": str(user.id),
-                    "email": user.email,
-                    "verification_url": verification_url,
-                    "token": token[:8] + "..."  # Log partial token for debugging
-                }
-            )
-
+            # This demo handler keeps the challenge in memory. Never return a
+            # verification link or token to the caller requesting verification.
+            logger.info("Email verification initiated for user %s", user.id)
             return VerificationResult(
                 success=True,
                 status=VerificationStatus.PENDING,
-                data={
-                    'token': token,
-                    'email': user.email,
-                    'verification_url': verification_url,
-                    'method': 'email_link'
-                },
+                data={'method': 'email_link'},
                 expires_at=expires_at
             )
 
@@ -772,7 +764,7 @@ class VerificationService:
             VerificationType.MANUAL: ManualVerificationHandler()
         }
 
-    def start_verification(
+    async def start_verification(
         self,
         user: User,
         verification_type: VerificationType,
@@ -799,23 +791,7 @@ class VerificationService:
             if not handler:
                 raise VerificationError(f"No handler available for verification type: {verification_type}")
 
-            # Perform verification (handlers are async but we don't need DB here)
-            import asyncio
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # We're inside an async context (FastAPI), use a new task
-                import concurrent.futures
-                with concurrent.futures.ThreadPoolExecutor() as pool:
-                    result = loop.run_in_executor(pool, lambda: asyncio.run(handler.verify(user, **kwargs)))
-                    # Fallback: just create a pending result without calling async handler
-                    result = VerificationResult(
-                        success=True,
-                        status=VerificationStatus.PENDING,
-                        data={'method': verification_type.value, 'note': 'verification initiated'},
-                        expires_at=utc_now_naive() + timedelta(hours=24)
-                    )
-            else:
-                result = asyncio.run(handler.verify(user, **kwargs))
+            result = await handler.verify(user, **kwargs)
 
             # Create verification record
             verification = UserVerification(
@@ -958,7 +934,7 @@ class VerificationService:
         if not verification or verification.status != VerificationStatus.VERIFIED.value:
             return False
 
-        return not (verification.expires_at and verification.expires_at < utc_now_naive())
+        return not _has_expired(verification.expires_at)
 
     def get_verification_badge_info(
         self,

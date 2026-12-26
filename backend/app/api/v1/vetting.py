@@ -243,7 +243,7 @@ async def start_verification(
 ):
     """Start a verification process for the specified type."""
     try:
-        verification = verification_service.start_verification(
+        verification = await verification_service.start_verification(
             current_user, verification_type, db
         )
 
@@ -251,7 +251,10 @@ async def start_verification(
             id=verification.id,
             verification_type=verification.verification_type,
             status=verification.status,
-            verification_data=verification.verification_data,
+            # Older pending email records may still contain a challenge token.
+            verification_data=(
+                None if verification_type == VerificationType.EMAIL else verification.verification_data
+            ),
             verified_at=verification.verified_at,
             expires_at=verification.expires_at,
             failure_reason=verification.failure_reason,
