@@ -56,7 +56,9 @@ class PIIFilter(logging.Filter):
                 record.msg = self._scrub_text(str(record.msg))
 
             # Scrub arguments if present
-            if hasattr(record, 'args') and record.args:
+            if isinstance(record.args, dict):
+                record.args = self._scrub_dict(record.args)
+            elif record.args:
                 record.args = tuple(self._scrub_text(str(arg)) if isinstance(arg, str) else arg
                                   for arg in record.args)
 
@@ -73,10 +75,9 @@ class PIIFilter(logging.Filter):
                         # Skip non-string attributes or those that can't be processed
                         continue
 
-        except (AttributeError, TypeError, ValueError, RuntimeError) as e:
-            # If PII scrubbing fails, log the error but don't drop the record
-            # This ensures logging continues to work even if scrubbing has bugs
-            print(f"Error in PII filter: {e}", file=sys.stderr)
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            # A malformed record must not bypass redaction.
+            return False
 
         return True
 
@@ -96,7 +97,7 @@ class PIIFilter(logging.Filter):
         if not isinstance(data, dict):
             return data
 
-        scrubbed = {}
+        scrubbed: dict[str, Any] = {}
         for key, value in data.items():
             key_lower = key.lower()
 
@@ -121,6 +122,10 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
     """
     JSON formatter with consistent structure for log aggregation.
     """
+
+    def formatException(self, ei: Any) -> str:
+        """Redact tracebacks, which are rendered after handler filters run."""
+        return PIIFilter()._scrub_text(super().formatException(ei))
 
     def add_fields(self, log_record: dict[str, Any], record: logging.LogRecord, message_dict: dict[str, Any]) -> None:
         """Add standard fields to every log record."""

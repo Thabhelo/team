@@ -118,7 +118,7 @@ class SentryPIIFilter:
         if not isinstance(data, dict):
             return data
 
-        scrubbed = {}
+        scrubbed: dict[str, Any] = {}
         for key, value in data.items():
             key_lower = key.lower()
 
