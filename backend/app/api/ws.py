@@ -53,7 +53,8 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
     """
     WebSocket endpoint for real-time messaging.
 
-    Connect with: ws://host/ws/chat/{match_id}?token=<clerk_jwt>
+    Connect to ws://host/ws/chat/{match_id} and send a text frame first:
+    {"type": "auth", "token": "<clerk_jwt>"}
 
     Send: {"type": "message", "content": "hello"}
     Receive: {"type": "message", "id": "...", "sender_id": "...", "content": "...", "created_at": "..."}
@@ -74,6 +75,10 @@ async def websocket_chat(websocket: WebSocket, match_id: str):
     import asyncio
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+        # ASGI servers may supply a null text field for binary frames.
+        if not isinstance(raw, str):
+            await websocket.close(code=4001, reason="Invalid auth message")
+            return
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("type") != "auth" or not data.get("token"):
             await websocket.send_text(json.dumps({"type": "auth_error", "detail": "Expected auth message"}))
