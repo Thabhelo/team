@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useAuth, useUser } from "@clerk/nextjs"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -16,7 +16,6 @@ export default function BasicsPage() {
   const { getToken } = useAuth()
   const { user: clerkUser } = useUser()
   const router = useRouter()
-  const [loading, setLoading] = useState(true)
   const [errors, setErrors] = useState<ValidationErrors>({})
   type FormState = {
     name: string
@@ -37,31 +36,9 @@ export default function BasicsPage() {
     video_intro_url: string
   }
 
-  const [form, setForm] = useState<FormState>({
-    name: "",
-    email: "",
-    linkedin_url: "",
-    location: "",
-    introduction: "",
-    gender: "",
-    birthdate: "",
-    impressive_accomplishment: "",
-    education_history: "",
-    employment_history: "",
-    experience_years: "",
-    previous_startups: "0",
-    github_url: "",
-    portfolio_url: "",
-    calendly_url: "",
-    video_intro_url: "",
-  })
-
-  // No longer using the hook-based validation
-
-  useEffect(() => {
-    const draft = getDraft() as Record<string, unknown>
-    setForm((prev) => ({
-      ...prev,
+  const [form, setForm] = useState<FormState>(() => {
+    const draft = getDraft()
+    return {
       name: String(draft.name ?? clerkUser?.fullName ?? ""),
       email: String(draft.email ?? clerkUser?.primaryEmailAddress?.emailAddress ?? ""),
       linkedin_url: String(draft.linkedin_url ?? ""),
@@ -78,9 +55,8 @@ export default function BasicsPage() {
       portfolio_url: String(draft.portfolio_url ?? ""),
       calendly_url: String(draft.calendly_url ?? ""),
       video_intro_url: String(draft.video_intro_url ?? ""),
-    }))
-    setLoading(false)
-  }, [clerkUser])
+    }
+  })
 
   const update = (key: keyof FormState, value: string) => {
     const newForm = { ...form, [key]: value }
@@ -124,10 +100,6 @@ export default function BasicsPage() {
         element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }
     }
-  }
-
-  if (loading) {
-    return <div aria-busy="true" className="animate-pulse h-64 bg-gray-100 rounded-lg" />
   }
 
   return (

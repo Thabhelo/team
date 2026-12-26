@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { FormField, FormInput, FormTextarea, FormSelect } from "@/components/forms/FormField"
@@ -15,31 +15,9 @@ export default function PreferencesPage() {
   const router = useRouter()
   const [errors, setErrors] = useState<ValidationErrors>({})
 
-  const [form, setForm] = useState({
-    looking_for_description: "",
-    pref_idea_status: "",
-    pref_idea_importance: "" as string,
-    pref_technical: null as boolean | null,
-    pref_technical_importance: "" as string,
-    pref_match_timing: false,
-    pref_timing_importance: "" as string,
-    pref_location_type: "",
-    pref_location_distance_miles: "" as string,
-    pref_location_importance: "" as string,
-    pref_age_min: "" as string,
-    pref_age_max: "" as string,
-    pref_age_importance: "" as string,
-    pref_cofounder_areas: [] as string[],
-    pref_areas_importance: "" as string,
-    pref_shared_interests: false,
-    pref_interests_importance: "" as string,
-    alert_on_new_matches: false,
-  })
-
-  useEffect(() => {
-    const draft = getDraft() as Record<string, unknown>
-    setForm((prev) => ({
-      ...prev,
+  const [form, setForm] = useState(() => {
+    const draft = getDraft()
+    return {
       looking_for_description: (draft.looking_for_description as string) ?? "",
       pref_idea_status: (draft.pref_idea_status as string) ?? "",
       pref_idea_importance: (draft.pref_idea_importance as string) ?? "",
@@ -58,8 +36,8 @@ export default function PreferencesPage() {
       pref_shared_interests: (draft.pref_shared_interests as boolean) ?? false,
       pref_interests_importance: (draft.pref_interests_importance as string) ?? "",
       alert_on_new_matches: (draft.alert_on_new_matches as boolean) ?? false,
-    }))
-  }, [])
+    }
+  })
 
   const update = (key: string, value: unknown) => {
     setForm((prev) => ({ ...prev, [key]: value }))
