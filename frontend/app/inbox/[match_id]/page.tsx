@@ -71,7 +71,7 @@ export default function ConversationPage() {
   const [decryptedMedia, setDecryptedMedia] = useState<Record<string, string>>({}) // media_id -> objectURL
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
-  const reconnectTimer = useRef<ReturnType<typeof setTimeout>>()
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const reconnectAttempts = useRef(0)
   const maxReconnectAttempts = 10
   const sharedKeyRef = useRef<CryptoKey | null>(null)
