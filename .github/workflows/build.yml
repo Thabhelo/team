@@ -56,6 +56,7 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
@@ -63,11 +64,10 @@ jobs:
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         id: trivy-backend
-        continue-on-error: true
         with:
-          image-ref: ${{ steps.meta.outputs.tags }}
+          image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
           format: 'sarif'
           output: 'trivy-backend-results.sarif'
           exit-code: '0'
@@ -88,6 +88,7 @@ jobs:
         if: always() && steps.check-sarif-backend.outputs.exists == 'true' && github.event_name != 'pull_request'
         with:
           sarif_file: 'trivy-backend-results.sarif'
+          category: trivy-backend
 
       - name: Display scan results for PR
         if: always() && steps.check-sarif-backend.outputs.exists == 'true' && github.event_name == 'pull_request'
@@ -137,6 +138,7 @@ jobs:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
@@ -147,11 +149,10 @@ jobs:
             NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         id: trivy-frontend
-        continue-on-error: true
         with:
-          image-ref: ${{ steps.meta.outputs.tags }}
+          image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
           format: 'sarif'
           output: 'trivy-frontend-results.sarif'
           exit-code: '0'
@@ -172,6 +173,7 @@ jobs:
         if: always() && steps.check-sarif-frontend.outputs.exists == 'true' && github.event_name != 'pull_request'
         with:
           sarif_file: 'trivy-frontend-results.sarif'
+          category: trivy-frontend
 
       - name: Display scan results for PR
         if: always() && steps.check-sarif-frontend.outputs.exists == 'true' && github.event_name == 'pull_request'
@@ -189,5 +191,9 @@ jobs:
       - name: Create scan summary
         run: |
           echo "## Docker Image Security Scan Results" >> $GITHUB_STEP_SUMMARY
+          if [[ "${{ needs.build-backend.result }}" != "success" || "${{ needs.build-frontend.result }}" != "success" ]]; then
+            echo "One or more image jobs did not complete. Check the build and scan logs." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           echo "Backend and frontend images have been scanned for vulnerabilities." >> $GITHUB_STEP_SUMMARY
           echo "Check the Security tab for detailed results." >> $GITHUB_STEP_SUMMARY
